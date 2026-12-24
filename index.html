@@ -1,0 +1,2352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>KASUU APP — Offline Business Transaction Recorder</title>
+<style>
+  :root {
+    --cyan: #08C5E5;
+    --cyan-dark: #06a3be;
+    --cyan-light: #A6EAF5;
+    --cyan-bg: #e7f9fc;
+    --green: #36A853;
+    --green-dark: #2a8742;
+    --navy: #15243A;
+    --grey: #858585;
+    --grey-light: #e5e9ee;
+    --bg: #F5F8FA;
+    --white: #FFFFFF;
+    --danger: #d93025;
+    --warn-bg: #fff8e1;
+    --warn-text: #7a5200;
+    --shadow: 0 2px 8px rgba(21,36,58,0.08);
+    --radius: 14px;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--white);
+    color: var(--navy);
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* Layout Shell */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    max-width: 900px;
+    margin: 0 auto;
+    background: var(--white);
+    position: relative;
+  }
+
+  /* Storage Warning Banner */
+  #storage-warning {
+    display: none;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    font-size: 12px;
+    padding: 8px 12px;
+    text-align: center;
+    border-bottom: 1px solid #f0d78c;
+  }
+
+  /* Top Main Navigation (3 Cyan Rounded Buttons + Green Active Bar) */
+  .top-nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    padding: 12px 12px 0 12px;
+    background: var(--white);
+    border-bottom: 1px solid var(--grey-light);
+    flex-shrink: 0;
+  }
+
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .nav-btn {
+    width: 100%;
+    background: var(--cyan);
+    color: var(--white);
+    border: none;
+    border-radius: 12px;
+    padding: 12px 6px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+  }
+
+  .nav-btn:active {
+    background: var(--cyan-dark);
+  }
+
+  .nav-indicator {
+    width: 78%;
+    height: 4px;
+    margin-top: 7px;
+    border-radius: 4px 4px 0 0;
+    background: transparent;
+  }
+
+  .nav-item.active .nav-indicator {
+    background: var(--green);
+  }
+
+  /* Views */
+  .view {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .view.active {
+    display: flex;
+  }
+
+  .scroll-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Buttons */
+  .btn {
+    border: none;
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .btn-primary {
+    background: var(--cyan);
+    color: var(--white);
+    box-shadow: var(--shadow);
+  }
+
+  .btn-primary:active { background: var(--cyan-dark); }
+
+  .btn-green {
+    background: var(--green);
+    color: var(--white);
+  }
+
+  .btn-green:active { background: var(--green-dark); }
+
+  .btn-danger {
+    background: var(--danger);
+    color: var(--white);
+  }
+
+  .btn-outline {
+    background: var(--white);
+    color: var(--navy);
+    border: 1.5px solid var(--grey-light);
+  }
+
+  .btn-block { width: 100%; }
+
+  .fab-bar {
+    padding: 10px 12px;
+    background: var(--white);
+    border-top: 1px solid var(--grey-light);
+    flex-shrink: 0;
+  }
+
+  /* Cards (Chats & History) */
+  .card {
+    background: var(--white);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+    border: 1px solid #eef2f5;
+  }
+
+  .chat-card {
+    cursor: pointer;
+  }
+
+  .chat-card:active {
+    background: var(--cyan-bg);
+  }
+
+  .card-date {
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--navy);
+    margin: 0 0 4px 0;
+  }
+
+  .card-time {
+    font-size: 14px;
+    color: var(--grey);
+    margin: 0 0 6px 0;
+  }
+
+  .card-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--grey);
+    margin-top: 6px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .badge-open { background: #e6f4ea; color: var(--green); }
+  .badge-closed { background: #eef1f4; color: var(--grey); }
+  .badge-edit { background: #fff3cd; color: #856404; }
+  .badge-deleted { background: #fde8e8; color: var(--danger); }
+
+  .empty-state {
+    text-align: center;
+    color: var(--grey);
+    padding: 40px 20px;
+    font-size: 14px;
+  }
+
+  /* Individual Chat View */
+  #chat-detail-view {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: var(--bg);
+    flex-direction: column;
+    max-width: 900px;
+    margin: 0 auto;
+  }
+
+  #chat-detail-view.active {
+    display: flex;
+  }
+
+  .chat-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--white);
+    border-bottom: 1px solid var(--grey-light);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+
+  .chat-header-info {
+    text-align: center;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chat-header-title {
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chat-header-sub {
+    font-size: 11px;
+    color: var(--grey);
+  }
+
+  .tx-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tx-bubble {
+    background: var(--cyan-light);
+    color: var(--navy);
+    border-radius: 14px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    box-shadow: 0 1px 4px rgba(21,36,58,0.08);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    border-left: 4px solid var(--cyan);
+  }
+
+  .tx-bubble.deleted {
+    opacity: 0.6;
+    text-decoration: line-through;
+    background: #f5f5f5;
+    border-left-color: var(--danger);
+  }
+
+  .tx-main {
+    font-size: 16px;
+    font-weight: 700;
+    word-break: break-word;
+  }
+
+  .tx-time {
+    font-size: 12px;
+    font-weight: 600;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(21,36,58,0.35);
+    margin-top: 2px;
+  }
+
+  .tx-amount {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--navy);
+    white-space: nowrap;
+    margin-left: 10px;
+  }
+
+  /* Saved Keywords Row */
+  .keywords-bar {
+    display: flex;
+    gap: 6px;
+    padding: 6px 12px;
+    background: var(--white);
+    border-top: 1px solid var(--grey-light);
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+
+  .kw-chip {
+    background: var(--cyan-bg);
+    color: var(--navy);
+    border: 1px solid var(--cyan-light);
+    border-radius: 16px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  /* Transaction Entry Engine */
+  .entry-panel {
+    background: var(--white);
+    border-top: 2px solid var(--cyan);
+    padding: 8px 10px 10px 10px;
+    flex-shrink: 0;
+  }
+
+  .entry-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .entry-sub-heading {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--grey);
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+
+  .item-search-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .input {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1.5px solid var(--grey-light);
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--navy);
+    background: var(--white);
+  }
+
+  .input:focus {
+    outline: none;
+    border-color: var(--cyan);
+  }
+
+  .items-grid {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+
+  .item-chip {
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1.5px solid var(--grey-light);
+    background: var(--bg);
+    color: var(--navy);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .item-chip.selected {
+    background: var(--cyan);
+    color: var(--white);
+    border-color: var(--cyan);
+  }
+
+  .amount-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg);
+    border: 1.5px solid var(--grey-light);
+    border-radius: 10px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+
+  .selected-item-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--navy);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .amount-display {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--navy);
+    text-align: right;
+    min-width: 120px;
+  }
+
+  .entry-controls-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 12px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .entry-controls-row label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Custom Numeric Keyboard */
+  .numpad {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .key-btn {
+    height: 46px;
+    border: none;
+    border-radius: 10px;
+    font-size: 18px;
+    font-weight: 700;
+    background: #eef3f7;
+    color: var(--navy);
+    cursor: pointer;
+  }
+
+  .key-btn:active { background: var(--cyan-light); }
+  .key-btn.key-save {
+    background: var(--green);
+    color: var(--white);
+    font-size: 15px;
+  }
+  .key-btn.key-clear {
+    background: #fde8e8;
+    color: var(--danger);
+    font-size: 14px;
+  }
+  .key-btn.key-back {
+    background: #e2e8f0;
+    font-size: 15px;
+  }
+  .key-btn.span-2 {
+    grid-column: span 2;
+  }
+
+  /* Alphabet QWERTY Keyboard */
+  .alpha-pad {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .alpha-pad.active { display: flex; }
+
+  .alpha-row {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .alpha-key {
+    flex: 1;
+    height: 40px;
+    border: none;
+    border-radius: 8px;
+    background: #eef3f7;
+    color: var(--navy);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .alpha-key:active { background: var(--cyan-light); }
+  .alpha-key.wide { flex: 1.6; font-size: 12px; }
+  .alpha-key.done { background: var(--green); color: var(--white); flex: 1.6; font-size: 12px; }
+
+  /* History Action Buttons */
+  .history-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .history-actions-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(21,36,58,0.55);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .modal-backdrop.active { display: flex; }
+
+  .modal {
+    background: var(--white);
+    border-radius: 16px;
+    width: 100%;
+    max-width: 460px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 18px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.2);
+  }
+
+  .modal h3 {
+    margin: 0 0 12px 0;
+    font-size: 18px;
+    color: var(--navy);
+  }
+
+  .form-group {
+    margin-bottom: 12px;
+  }
+
+  .form-group label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--grey);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  /* PIN Lock Screen */
+  #pin-screen {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: var(--white);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+  }
+
+  #pin-screen.active { display: flex; }
+
+  .pin-logo {
+    font-size: 28px;
+    font-weight: 900;
+    color: var(--cyan);
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+  }
+
+  .pin-box {
+    width: 100%;
+    max-width: 340px;
+  }
+
+  .pin-warning {
+    margin-top: 16px;
+    font-size: 12px;
+    color: var(--grey);
+    background: var(--bg);
+    padding: 10px 12px;
+    border-radius: 10px;
+    line-height: 1.4;
+  }
+
+  /* Properties Table */
+  .prop-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+
+  .prop-table td {
+    padding: 7px 6px;
+    border-bottom: 1px solid var(--grey-light);
+  }
+
+  .prop-table td:first-child {
+    color: var(--grey);
+    font-weight: 600;
+    width: 52%;
+  }
+
+  .prop-table td:last-child {
+    color: var(--navy);
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .audit-entry {
+    background: var(--bg);
+    border-left: 3px solid var(--cyan);
+    padding: 8px 10px;
+    border-radius: 6px;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+
+  .audit-entry.delete-evt { border-left-color: var(--danger); }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--navy);
+    color: var(--white);
+    padding: 10px 18px;
+    border-radius: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    z-index: 1200;
+    display: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+
+  /* Print Report Container (Visible ONLY during window.print()) */
+  #print-report-container {
+    display: none;
+  }
+
+  @media print {
+    @page {
+      size: A4 portrait;
+      margin: 12mm;
+    }
+    body * {
+      visibility: hidden;
+    }
+    #print-report-container, #print-report-container * {
+      visibility: visible;
+    }
+    #print-report-container {
+      display: block !important;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      background: #ffffff;
+      color: #15243A;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    .print-watermark {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-35deg);
+      font-size: 86px;
+      font-weight: 900;
+      color: rgba(8, 197, 229, 0.12);
+      z-index: 0;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .print-content {
+      position: relative;
+      z-index: 1;
+    }
+    .print-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 12px;
+    }
+    .print-table th, .print-table td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .print-table th {
+      background: #e7f9fc !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    thead { display: table-header-group; }
+  }
+
+  @media (max-width: 400px) {
+    .nav-btn { font-size: 13px; padding: 10px 4px; }
+    .key-btn { height: 42px; font-size: 16px; }
+    .amount-display { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+
+
+<div id="app">
+  <div id="storage-warning"></div>
+
+  <!-- MAIN NAVIGATION -->
+  <nav class="top-nav" aria-label="Main Navigation">
+    <div class="nav-item active" data-tab="chats">
+      <button class="nav-btn" type="button" onclick="UI.switchTab('chats')">Chats</button>
+      <div class="nav-indicator"></div>
+    </div>
+    <div class="nav-item" data-tab="history">
+      <button class="nav-btn" type="button" onclick="UI.switchTab('history')">History Files</button>
+      <div class="nav-indicator"></div>
+    </div>
+    <div class="nav-item" data-tab="settings">
+      <button class="nav-btn" type="button" onclick="UI.switchTab('settings')">Settings</button>
+      <div class="nav-indicator"></div>
+    </div>
+  </nav>
+
+  <!-- VIEW 1: CHATS -->
+  <section id="view-chats" class="view active">
+    <div id="chats-list" class="scroll-area"></div>
+    <div class="fab-bar">
+      <button class="btn btn-primary btn-block" type="button" onclick="UI.openCreateChatModal()">CREATE NEW FILE</button>
+    </div>
+  </section>
+
+  <!-- VIEW 2: HISTORY FILES -->
+  <section id="view-history" class="view">
+    <div id="history-list" class="scroll-area"></div>
+  </section>
+
+  <!-- VIEW 3: SETTINGS -->
+  <section id="view-settings" class="view">
+    <div class="scroll-area">
+      <div class="card">
+        <h3 style="margin-top:0;">Security PIN</h3>
+        <p id="pin-status-text" style="font-size:13px;color:var(--grey);"></p>
+        <div class="form-group">
+          <label for="cfg-current-pin">Current PIN (required to change)</label>
+          <input id="cfg-current-pin" class="input" type="password" inputmode="numeric" placeholder="Enter current PIN">
+        </div>
+        <div class="form-group">
+          <label for="cfg-new-pin">New PIN (4–8 digits)</label>
+          <input id="cfg-new-pin" class="input" type="password" inputmode="numeric" placeholder="Enter new PIN">
+        </div>
+        <div class="form-group">
+          <label for="cfg-confirm-pin">Confirm New PIN</label>
+          <input id="cfg-confirm-pin" class="input" type="password" inputmode="numeric" placeholder="Re-enter new PIN">
+        </div>
+        <button class="btn btn-primary btn-block" type="button" onclick="Auth.handlePinChange()">Save / Change PIN</button>
+        <p style="font-size:11px;color:var(--grey);margin-top:10px;line-height:1.4;">
+          Note: A client-side PIN is a privacy barrier against casual access, not bank-grade encryption against someone with direct access to device storage.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Backup & Recovery (JSON)</h3>
+        <p style="font-size:13px;color:var(--grey);margin-top:0;">
+          Export all chats, transactions, audit events, and registered items. Your PIN is never included in plaintext.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button class="btn btn-green btn-block" type="button" onclick="Backup.exportJSON()">Export Backup (JSON)</button>
+          <button class="btn btn-outline btn-block" type="button" onclick="document.getElementById('import-file-input').click()">Import Backup (JSON)</button>
+          <input id="import-file-input" type="file" accept=".json,application/json" style="display:none" onchange="Backup.importJSON(event)">
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Registered Items</h3>
+        <p id="registered-count-text" style="font-size:13px;color:var(--grey);margin-top:0;"></p>
+        <button class="btn btn-outline btn-block" type="button" onclick="UI.openAddItemModal()">+ ADD ITEM</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- INDIVIDUAL CHAT VIEW -->
+<div id="chat-detail-view" role="region" aria-label="Transaction Recording Interface">
+  <div class="chat-header">
+    <button class="btn btn-green" type="button" onclick="ChatUI.savePending()">SAVE</button>
+    <div class="chat-header-info">
+      <div id="chat-header-title" class="chat-header-title"></div>
+      <div id="chat-header-sub" class="chat-header-sub"></div>
+    </div>
+    <button class="btn btn-danger" type="button" onclick="ChatUI.closeChat()">CLOSE</button>
+  </div>
+
+  <div id="tx-list" class="tx-list"></div>
+
+  <div id="keywords-bar" class="keywords-bar" aria-label="Saved Keywords"></div>
+
+  <!-- TRANSACTION ENTRY ENGINE -->
+  <div class="entry-panel" id="entry-panel">
+    <div class="entry-sub-heading">SELECT ITEM</div>
+    <div class="item-search-row">
+      <input id="item-search" class="input" type="text" placeholder="Search registered items..." oninput="Entry.renderItems()">
+      <button class="btn btn-outline" type="button" style="white-space:nowrap;padding:8px 10px;" onclick="Entry.setCustomMode()">Custom</button>
+      <button class="btn btn-primary" type="button" style="white-space:nowrap;padding:8px 10px;" onclick="UI.openAddItemModal()">+ ADD ITEM</button>
+    </div>
+    <div id="items-grid" class="items-grid"></div>
+
+    <div class="amount-header">
+      <div style="min-width:0;flex:1;">
+        <div class="selected-item-label" id="selected-item-label">No item selected</div>
+        <div id="custom-item-save-wrap" style="display:none;margin-top:2px;">
+          <button type="button" style="font-size:11px;padding:2px 7px;border:1px solid var(--cyan);background:var(--cyan-bg);color:var(--navy);border-radius:6px;cursor:pointer;" onclick="Entry.saveCurrentCustomAsRegistered()">Save to Registered Items</button>
+        </div>
+      </div>
+      <div class="amount-display" id="amount-display">₦0</div>
+    </div>
+
+    <div class="entry-controls-row">
+      <label><input type="checkbox" id="keep-item-selected"> Keep item selected</label>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:11px;" id="toggle-kbd-btn" onclick="Entry.toggleKeyboard()">ABC ITEM NAME</button>
+        <button type="button" class="btn btn-outline" style="padding:5px 10px;font-size:11px;" onclick="Entry.clearAll()">Clear</button>
+      </div>
+    </div>
+
+    <!-- Numeric Keyboard -->
+    <div id="numpad" class="numpad">
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('7')">7</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('8')">8</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('9')">9</button>
+      <button class="key-btn key-back" type="button" onclick="Entry.backspace()">⌫</button>
+
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('4')">4</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('5')">5</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('6')">6</button>
+      <button class="key-btn key-clear" type="button" onclick="Entry.clearAmount()">Clear</button>
+
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('1')">1</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('2')">2</button>
+      <button class="key-btn" type="button" onclick="Entry.pressDigit('3')">3</button>
+      <button class="key-btn key-save" type="button" onclick="Entry.saveTransaction()">Save</button>
+
+      <button class="key-btn span-2" type="button" onclick="Entry.pressDigit('0')">0</button>
+      <button class="key-btn span-2" type="button" onclick="Entry.pressDigit('.')">.</button>
+    </div>
+
+    <!-- Alphabet Keyboard -->
+    <div id="alpha-pad" class="alpha-pad"></div>
+  </div>
+</div>
+
+<!-- MODAL: CREATE NEW FILE -->
+<div id="modal-create-chat" class="modal-backdrop">
+  <div class="modal">
+    <h3>Create New File</h3>
+    <div class="form-group">
+      <label for="new-chat-date">Enter Date</label>
+      <input id="new-chat-date" class="input" type="date">
+    </div>
+    <div class="form-group">
+      <label for="new-chat-time">Start Time</label>
+      <input id="new-chat-time" class="input" type="time">
+    </div>
+    <div class="form-group">
+      <label for="new-chat-author">Author Name (Optional)</label>
+      <input id="new-chat-author" class="input" type="text" placeholder="e.g. Store Cashier">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" type="button" onclick="UI.closeModal('modal-create-chat')">Cancel</button>
+      <button class="btn btn-primary" type="button" id="btn-create-chat" onclick="UI.createNewChat()">Create And Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: ADD REGISTERED ITEM -->
+<div id="modal-add-item" class="modal-backdrop">
+  <div class="modal">
+    <h3>Add Registered Item</h3>
+    <div class="form-group">
+      <label for="new-item-name">Item Name</label>
+      <input id="new-item-name" class="input" type="text" placeholder="e.g. Maggie, Onga, Red Oil">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" type="button" onclick="UI.closeModal('modal-add-item')">Cancel</button>
+      <button class="btn btn-primary" type="button" onclick="Entry.saveNewRegisteredItem()">Save Item</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: EDIT / INSPECT TRANSACTION -->
+<div id="modal-edit-tx" class="modal-backdrop">
+  <div class="modal">
+    <h3>Transaction Details & Edit</h3>
+    <input type="hidden" id="edit-tx-id">
+    <div class="form-group">
+      <label for="edit-tx-name">Item Name</label>
+      <input id="edit-tx-name" class="input" type="text">
+    </div>
+    <div class="form-group">
+      <label for="edit-tx-amount">Amount (₦)</label>
+      <input id="edit-tx-amount" class="input" type="number" step="0.01" min="0.01">
+    </div>
+    <div id="edit-tx-meta" style="font-size:12px;color:var(--grey);margin-bottom:8px;"></div>
+    <div id="edit-tx-audit"></div>
+    <div class="modal-actions">
+      <button class="btn btn-danger" type="button" id="btn-delete-tx" onclick="ChatUI.deleteTransaction()">Delete</button>
+      <button class="btn btn-outline" type="button" onclick="UI.closeModal('modal-edit-tx')">Close</button>
+      <button class="btn btn-primary" type="button" id="btn-save-edit-tx" onclick="ChatUI.saveTransactionEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CHAT PROPERTIES -->
+<div id="modal-properties" class="modal-backdrop">
+  <div class="modal">
+    <h3>Chat Properties & Audit Summary</h3>
+    <div id="properties-content"></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" type="button" onclick="UI.closeModal('modal-properties')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- PIN LOCK SCREEN -->
+<div id="pin-screen">
+  <div class="pin-box">
+    <div class="pin-logo">KASUU APP</div>
+    <p id="pin-screen-subtitle" style="color:var(--grey);font-size:14px;margin-top:0;"></p>
+    <div class="form-group" style="text-align:left;">
+      <label for="pin-input">PIN</label>
+      <input id="pin-input" class="input" type="password" inputmode="numeric" placeholder="Enter PIN" style="text-align:center;font-size:20px;letter-spacing:4px;">
+    </div>
+    <div class="form-group" id="pin-confirm-group" style="display:none;text-align:left;">
+      <label for="pin-confirm-input">Confirm PIN</label>
+      <input id="pin-confirm-input" class="input" type="password" inputmode="numeric" placeholder="Confirm PIN" style="text-align:center;font-size:20px;letter-spacing:4px;">
+    </div>
+    <div id="pin-error" style="color:var(--danger);font-size:13px;min-height:18px;margin-bottom:8px;"></div>
+    <button class="btn btn-primary btn-block" type="button" id="pin-submit-btn" onclick="Auth.submitPinScreen()">Unlock</button>
+    <div class="pin-warning">
+      Your business records are stored on this device. Clearing browser site data or application storage may permanently erase your records. Export a backup regularly.
+    </div>
+  </div>
+</div>
+
+<!-- PRINT REPORT CONTAINER -->
+<div id="print-report-container"></div>
+
+<div id="toast"></div>
+
+
+<script>
+'use strict';
+
+/* =========================================================
+   UTILITIES
+   ========================================================= */
+const Utils = {
+  uid(prefix = 'id') {
+    if (window.crypto && crypto.randomUUID) return `${prefix}_${crypto.randomUUID()}`;
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  },
+  formatCurrency(val) {
+    const num = Number(val) || 0;
+    return '₦' + num.toLocaleString('en-NG', {
+      minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2
+    });
+  },
+  formatDateReadable(isoDateStr) {
+    if (!isoDateStr) return '';
+    const [y, m, d] = isoDateStr.split('-').map(Number);
+    if (!y || !m || !d) return isoDateStr;
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  },
+  formatTime12(timeStrOrTs) {
+    if (!timeStrOrTs) return '—';
+    let dt;
+    if (typeof timeStrOrTs === 'number') {
+      dt = new Date(timeStrOrTs);
+    } else if (/^\d{2}:\d{2}$/.test(timeStrOrTs)) {
+      const [h, m] = timeStrOrTs.split(':').map(Number);
+      dt = new Date();
+      dt.setHours(h, m, 0, 0);
+      return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    } else {
+      dt = new Date(timeStrOrTs);
+    }
+    if (isNaN(dt.getTime())) return String(timeStrOrTs);
+    return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  },
+  formatDateTime(ts) {
+    if (!ts) return '—';
+    const dt = new Date(ts);
+    return dt.toLocaleString('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+    });
+  },
+  todayISO() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  },
+  nowTimeHHMM() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  },
+  calcDuration(startTs, endTs) {
+    if (!startTs || !endTs || endTs <= startTs) return { ms: 0, hours: 0, label: '0m' };
+    const ms = endTs - startTs;
+    const totalMin = Math.floor(ms / 60000);
+    const hrs = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    const secs = Math.floor((ms % 60000) / 1000);
+    const label = hrs > 0 ? `${hrs}h ${mins}m` : (mins > 0 ? `${mins}m ${secs}s` : `${secs}s`);
+    return { ms, hours: ms / 3600000, label };
+  },
+  escapeHTML(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  },
+  toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(this._t);
+    this._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+  }
+};
+
+/* =========================================================
+   STORAGE LAYER (IndexedDB + localStorage fallback)
+   ========================================================= */
+const DB = {
+  dbName: 'KasuuAppDB',
+  version: 1,
+  idb: null,
+  useFallback: false,
+  fallbackKey: 'kasuu_app_data_v1',
+
+  async init() {
+    if (!window.indexedDB) {
+      this.enableFallback('IndexedDB is unavailable. Using localStorage fallback.');
+      return;
+    }
+    try {
+      this.idb = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(this.dbName, this.version);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('chats')) db.createObjectStore('chats', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (err) {
+      this.enableFallback('Persistent IndexedDB failed to open. Using localStorage fallback.');
+    }
+  },
+
+  enableFallback(msg) {
+    this.useFallback = true;
+    const warn = document.getElementById('storage-warning');
+    warn.textContent = msg;
+    warn.style.display = 'block';
+  },
+
+  _readFallback() {
+    try {
+      return JSON.parse(localStorage.getItem(this.fallbackKey)) || { chats: [], items: [], settings: {} };
+    } catch {
+      return { chats: [], items: [], settings: {} };
+    }
+  },
+
+  _writeFallback(data) {
+    try {
+      localStorage.setItem(this.fallbackKey, JSON.stringify(data));
+    } catch (e) {
+      Utils.toast('Storage warning: unable to save data.');
+    }
+  },
+
+  async getAll(store) {
+    if (this.useFallback) {
+      const d = this._readFallback();
+      if (store === 'settings') {
+        return Object.entries(d.settings || {}).map(([key, value]) => ({ key, value }));
+      }
+      return d[store] || [];
+    }
+    return new Promise((resolve, reject) => {
+      const tx = this.idb.transaction(store, 'readonly');
+      const req = tx.objectStore(store).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async put(store, record) {
+    if (this.useFallback) {
+      const d = this._readFallback();
+      if (store === 'settings') {
+        d.settings[record.key] = record.value;
+      } else {
+        d[store] = d[store] || [];
+        const idx = d[store].findIndex(r => r.id === record.id);
+        if (idx >= 0) d[store][idx] = record;
+        else d[store].push(record);
+      }
+      this._writeFallback(d);
+      return;
+    }
+    return new Promise((resolve, reject) => {
+      const tx = this.idb.transaction(store, 'readwrite');
+      const req = tx.objectStore(store).put(record);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async clearStore(store) {
+    if (this.useFallback) {
+      const d = this._readFallback();
+      d[store] = store === 'settings' ? {} : [];
+      this._writeFallback(d);
+      return;
+    }
+    return new Promise((resolve, reject) => {
+      const tx = this.idb.transaction(store, 'readwrite');
+      const req = tx.objectStore(store).clear();
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+};
+
+/* =========================================================
+   STATE
+   ========================================================= */
+const State = {
+  chats: [],
+  items: [],
+  settings: {},
+  activeChatId: null,
+  activeTab: 'chats',
+  unlocked: false,
+  isCreatingChat: false,
+  lastEnterTime: 0
+};
+
+/* =========================================================
+   AUTHENTICATION (Salted SHA-256 PIN)
+   ========================================================= */
+const Auth = {
+  async hashPin(pin, salt) {
+    const str = `${salt}::${pin}`;
+    if (window.crypto && crypto.subtle) {
+      const buf = new TextEncoder().encode(str);
+      const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    // Lightweight fallback hash if subtle crypto unavailable on file:// in older browsers
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) h = ((h << 5) + h) ^ str.charCodeAt(i);
+    return 'fb_' + (h >>> 0).toString(16);
+  },
+
+  hasPin() {
+    return Boolean(State.settings.pinHash && State.settings.pinSalt);
+  },
+
+  showLockScreen() {
+    const screen = document.getElementById('pin-screen');
+    const sub = document.getElementById('pin-screen-subtitle');
+    const confirmGrp = document.getElementById('pin-confirm-group');
+    const btn = document.getElementById('pin-submit-btn');
+    document.getElementById('pin-input').value = '';
+    document.getElementById('pin-confirm-input').value = '';
+    document.getElementById('pin-error').textContent = '';
+
+    if (this.hasPin()) {
+      sub.textContent = 'Enter your security PIN to access business records.';
+      confirmGrp.style.display = 'none';
+      btn.textContent = 'Unlock';
+    } else {
+      sub.textContent = 'First-time setup: create a security PIN (4–8 digits).';
+      confirmGrp.style.display = 'block';
+      btn.textContent = 'Save PIN';
+    }
+    State.unlocked = false;
+    screen.classList.add('active');
+    setTimeout(() => document.getElementById('pin-input').focus(), 100);
+  },
+
+  async submitPinScreen() {
+    const pin = document.getElementById('pin-input').value.trim();
+    const errEl = document.getElementById('pin-error');
+    if (!/^\d{4,8}$/.test(pin)) {
+      errEl.textContent = 'PIN must be 4 to 8 digits.';
+      return;
+    }
+
+    if (!this.hasPin()) {
+      const confirmPin = document.getElementById('pin-confirm-input').value.trim();
+      if (pin !== confirmPin) {
+        errEl.textContent = 'PINs do not match.';
+        return;
+      }
+      const salt = Utils.uid('salt');
+      const hash = await this.hashPin(pin, salt);
+      State.settings.pinSalt = salt;
+      State.settings.pinHash = hash;
+      await DB.put('settings', { key: 'pinSalt', value: salt });
+      await DB.put('settings', { key: 'pinHash', value: hash });
+      Utils.toast('Security PIN created.');
+    } else {
+      const hash = await this.hashPin(pin, State.settings.pinSalt);
+      if (hash !== State.settings.pinHash) {
+        errEl.textContent = 'Incorrect PIN. Try again.';
+        return;
+      }
+    }
+
+    State.unlocked = true;
+    document.getElementById('pin-screen').classList.remove('active');
+    UI.renderSettings();
+  },
+
+  async handlePinChange() {
+    const current = document.getElementById('cfg-current-pin').value.trim();
+    const next = document.getElementById('cfg-new-pin').value.trim();
+    const confirm = document.getElementById('cfg-confirm-pin').value.trim();
+
+    if (this.hasPin()) {
+      const curHash = await this.hashPin(current, State.settings.pinSalt);
+      if (curHash !== State.settings.pinHash) {
+        Utils.toast('Current PIN is incorrect.');
+        return;
+      }
+    }
+    if (!/^\d{4,8}$/.test(next)) {
+      Utils.toast('New PIN must be 4 to 8 digits.');
+      return;
+    }
+    if (next !== confirm) {
+      Utils.toast('New PIN and confirmation do not match.');
+      return;
+    }
+    const salt = Utils.uid('salt');
+    const hash = await this.hashPin(next, salt);
+    State.settings.pinSalt = salt;
+    State.settings.pinHash = hash;
+    await DB.put('settings', { key: 'pinSalt', value: salt });
+    await DB.put('settings', { key: 'pinHash', value: hash });
+
+    document.getElementById('cfg-current-pin').value = '';
+    document.getElementById('cfg-new-pin').value = '';
+    document.getElementById('cfg-confirm-pin').value = '';
+    UI.renderSettings();
+    Utils.toast('PIN updated successfully.');
+  }
+};
+
+/* Lock immediately when app loses foreground visibility */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && Auth.hasPin()) {
+    Auth.showLockScreen();
+  }
+});
+
+/* =========================================================
+   STATS & ANALYTICS
+   ========================================================= */
+const Stats = {
+  compute(chat) {
+    const allTx = chat.transactions || [];
+    const activeTx = allTx.filter(t => !t.deletedAt);
+    const deletedTx = allTx.filter(t => Boolean(t.deletedAt));
+    const editedTx = allTx.filter(t => (t.editCount || 0) > 0);
+    const totalEdits = (chat.auditEvents || []).filter(e => e.eventType === 'EDIT').length;
+
+    const totalSales = activeTx.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const amounts = activeTx.map(t => Number(t.amount) || 0);
+    const highest = amounts.length ? Math.max(...amounts) : 0;
+    const lowest = amounts.length ? Math.min(...amounts) : 0;
+    const average = activeTx.length ? totalSales / activeTx.length : 0;
+
+    const endTs = chat.closedAt || Date.now();
+    const dur = Utils.calcDuration(chat.createdAt, endTs);
+    const txPerHour = dur.hours > 0 ? activeTx.length / dur.hours : 0;
+
+    // Hourly histogram buckets
+    const hourly = {};
+    for (const t of activeTx) {
+      const h = new Date(t.createdAt).getHours();
+      if (!hourly[h]) hourly[h] = { hour: h, count: 0, sales: 0 };
+      hourly[h].count += 1;
+      hourly[h].sales += Number(t.amount) || 0;
+    }
+    const hourlyList = Object.values(hourly).sort((a, b) => a.hour - b.hour).map(b => ({
+      ...b,
+      label: `${String(b.hour).padStart(2, '0')}:00`,
+      pct: activeTx.length ? (b.count / activeTx.length) * 100 : 0
+    }));
+
+    return {
+      totalTx: activeTx.length,
+      deletedCount: deletedTx.length,
+      editedTxCount: editedTx.length,
+      totalEdits,
+      totalSales,
+      highest,
+      lowest,
+      average,
+      range: highest - lowest,
+      durationLabel: dur.label,
+      txPerHour,
+      hourlyList,
+      activeTx,
+      deletedTx
+    };
+  }
+};
+
+/* =========================================================
+   UI CONTROLLER
+   ========================================================= */
+const UI = {
+  switchTab(tab) {
+    State.activeTab = tab;
+    document.querySelectorAll('.nav-item').forEach(el => {
+      el.classList.toggle('active', el.dataset.tab === tab);
+    });
+    document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
+    document.getElementById(`view-${tab}`).classList.add('active');
+    if (tab === 'chats') this.renderChats();
+    if (tab === 'history') this.renderHistory();
+    if (tab === 'settings') this.renderSettings();
+  },
+
+  openModal(id) {
+    document.getElementById(id).classList.add('active');
+  },
+
+  closeModal(id) {
+    document.getElementById(id).classList.remove('active');
+  },
+
+  openCreateChatModal() {
+    document.getElementById('new-chat-date').value = Utils.todayISO();
+    document.getElementById('new-chat-time').value = Utils.nowTimeHHMM();
+    document.getElementById('new-chat-author').value = '';
+    this.openModal('modal-create-chat');
+  },
+
+  openAddItemModal() {
+    document.getElementById('new-item-name').value = '';
+    this.openModal('modal-add-item');
+    setTimeout(() => document.getElementById('new-item-name').focus(), 80);
+  },
+
+  async createNewChat() {
+    if (State.isCreatingChat) return;
+    State.isCreatingChat = true;
+    try {
+      const recordingDate = document.getElementById('new-chat-date').value || Utils.todayISO();
+      const startTime = document.getElementById('new-chat-time').value || Utils.nowTimeHHMM();
+      const author = document.getElementById('new-chat-author').value.trim();
+
+      const chat = {
+        id: Utils.uid('chat'),
+        recordingDate,
+        author,
+        createdAt: Date.now(),
+        startTime,
+        closedAt: null,
+        status: 'OPEN',
+        transactions: [],
+        auditEvents: []
+      };
+      State.chats.unshift(chat);
+      await DB.put('chats', chat);
+      this.closeModal('modal-create-chat');
+      this.renderChats();
+      this.renderHistory();
+      ChatUI.openChat(chat.id);
+    } finally {
+      setTimeout(() => { State.isCreatingChat = false; }, 400);
+    }
+  },
+
+  renderChats() {
+    const container = document.getElementById('chats-list');
+    const sorted = [...State.chats].sort((a, b) => b.createdAt - a.createdAt);
+    if (!sorted.length) {
+      container.innerHTML = `<div class="empty-state">No business files yet.<br>Tap <strong>CREATE NEW FILE</strong> to start recording.</div>`;
+      return;
+    }
+    container.innerHTML = sorted.map(chat => {
+      const endLabel = chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Active';
+      const statusBadge = chat.status === 'OPEN'
+        ? `<span class="badge badge-open">Open</span>`
+        : `<span class="badge badge-closed">Closed</span>`;
+      const st = Stats.compute(chat);
+      return `
+        <div class="card chat-card" onclick="ChatUI.openChat('${chat.id}')">
+          <div class="card-date">${Utils.escapeHTML(Utils.formatDateReadable(chat.recordingDate))}</div>
+          <div class="card-time">${Utils.escapeHTML(Utils.formatTime12(chat.startTime))} – ${Utils.escapeHTML(endLabel)}</div>
+          <div class="card-meta">
+            <span>${chat.author ? 'Author: ' + Utils.escapeHTML(chat.author) : 'No author'} • ${st.totalTx} tx • ${Utils.formatCurrency(st.totalSales)}</span>
+            ${statusBadge}
+          </div>
+        </div>
+      `;
+    }).join('');
+  },
+
+  renderHistory() {
+    const container = document.getElementById('history-list');
+    const sorted = [...State.chats].sort((a, b) => b.createdAt - a.createdAt);
+    if (!sorted.length) {
+      container.innerHTML = `<div class="empty-state">No archived history files yet.</div>`;
+      return;
+    }
+    container.innerHTML = sorted.map(chat => {
+      const endLabel = chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Open';
+      return `
+        <div class="card">
+          <div class="card-date">${Utils.escapeHTML(Utils.formatDateReadable(chat.recordingDate))}</div>
+          <div class="card-time">${Utils.escapeHTML(Utils.formatTime12(chat.startTime))} – ${Utils.escapeHTML(endLabel)}</div>
+          <div class="history-actions">
+            <button class="btn btn-primary btn-block" type="button" onclick="Reports.exportAnalyticsJPG('${chat.id}')">SAVE AS JPG WITH HISTOGRAM</button>
+            <button class="btn btn-outline btn-block" type="button" onclick="Reports.exportSpreadsheetJPG('${chat.id}')">SAVE AS NORMAL JPG WITH EXCEL-LIKE INTERFACE</button>
+            <div class="history-actions-row">
+              <button class="btn btn-green" type="button" onclick="Reports.printPDF('${chat.id}')">PRINT / PDF</button>
+              <button class="btn btn-outline" type="button" onclick="UI.showProperties('${chat.id}')">PROPERTIES</button>
+            </div>
+            <button class="btn btn-outline btn-block" type="button" onclick="ChatUI.openChat('${chat.id}')">OPEN HISTORICAL CHAT</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  },
+
+  renderSettings() {
+    document.getElementById('pin-status-text').textContent = Auth.hasPin()
+      ? 'Status: PIN protection is ACTIVE.'
+      : 'Status: No PIN configured.';
+    document.getElementById('registered-count-text').textContent =
+      `You have ${State.items.length} registered item(s).`;
+  },
+
+  showProperties(chatId) {
+    const chat = State.chats.find(c => c.id === chatId);
+    if (!chat) return;
+    const st = Stats.compute(chat);
+    const audits = (chat.auditEvents || []).slice().sort((a, b) => b.timestamp - a.timestamp);
+    const auditHtml = audits.length
+      ? audits.map(e => `
+          <div class="audit-entry ${e.eventType === 'DELETE' ? 'delete-evt' : ''}">
+            <strong>${Utils.escapeHTML(e.eventType)}</strong> • ${Utils.formatDateTime(e.timestamp)}<br>
+            ${e.previousValue ? `From: ${Utils.escapeHTML(e.previousValue.itemName)} (${Utils.formatCurrency(e.previousValue.amount)})` : ''}
+            ${e.newValue ? ` → To: ${Utils.escapeHTML(e.newValue.itemName)} (${Utils.formatCurrency(e.newValue.amount)})` : ' (Deleted)'}
+          </div>
+        `).join('')
+      : '<div style="font-size:12px;color:var(--grey);">No edits or deletions recorded.</div>';
+
+    document.getElementById('properties-content').innerHTML = `
+      <table class="prop-table">
+        <tr><td>Chat ID</td><td style="font-size:11px;word-break:break-all;">${Utils.escapeHTML(chat.id)}</td></tr>
+        <tr><td>Recording Date</td><td>${Utils.escapeHTML(Utils.formatDateReadable(chat.recordingDate))}</td></tr>
+        <tr><td>Author</td><td>${Utils.escapeHTML(chat.author || '—')}</td></tr>
+        <tr><td>Created At</td><td>${Utils.formatDateTime(chat.createdAt)}</td></tr>
+        <tr><td>Start Time</td><td>${Utils.escapeHTML(Utils.formatTime12(chat.startTime))}</td></tr>
+        <tr><td>Closing Time</td><td>${chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Still Open'}</td></tr>
+        <tr><td>Session Duration</td><td>${Utils.escapeHTML(st.durationLabel)}</td></tr>
+        <tr><td>Active Transactions</td><td>${st.totalTx}</td></tr>
+        <tr><td>Edited Transactions</td><td>${st.editedTxCount}</td></tr>
+        <tr><td>Total Edit Events</td><td>${st.totalEdits}</td></tr>
+        <tr><td>Deleted Transactions</td><td>${st.deletedCount}</td></tr>
+        <tr><td>Total Sales</td><td>${Utils.formatCurrency(st.totalSales)}</td></tr>
+        <tr><td>Highest Transaction</td><td>${Utils.formatCurrency(st.highest)}</td></tr>
+        <tr><td>Lowest Transaction</td><td>${Utils.formatCurrency(st.lowest)}</td></tr>
+        <tr><td>Average Transaction</td><td>${Utils.formatCurrency(st.average)}</td></tr>
+      </table>
+      <div style="font-size:12px;font-weight:700;color:var(--grey);margin-bottom:6px;text-transform:uppercase;">Audit Events</div>
+      ${auditHtml}
+    `;
+    this.openModal('modal-properties');
+  }
+};
+
+/* =========================================================
+   CHAT DETAIL & TRANSACTION EDITING / AUDIT
+   ========================================================= */
+const ChatUI = {
+  getActiveChat() {
+    return State.chats.find(c => c.id === State.activeChatId) || null;
+  },
+
+  openChat(chatId) {
+    State.activeChatId = chatId;
+    const chat = this.getActiveChat();
+    if (!chat) return;
+    document.getElementById('chat-header-title').textContent = Utils.formatDateReadable(chat.recordingDate);
+    document.getElementById('chat-header-sub').textContent =
+      `${Utils.formatTime12(chat.startTime)} • ${chat.status}${chat.author ? ' • ' + chat.author : ''}`;
+    document.getElementById('chat-detail-view').classList.add('active');
+    Entry.clearAll();
+    Entry.renderItems();
+    this.renderKeywords();
+    this.renderTransactions();
+  },
+
+  async savePending() {
+    const chat = this.getActiveChat();
+    if (!chat) return;
+    await DB.put('chats', chat);
+    Utils.toast('All changes saved.');
+  },
+
+  async closeChat() {
+    const chat = this.getActiveChat();
+    if (chat) {
+      if (chat.status === 'OPEN') {
+        chat.closedAt = Date.now();
+        chat.status = 'CLOSED';
+      }
+      await DB.put('chats', chat);
+    }
+    State.activeChatId = null;
+    document.getElementById('chat-detail-view').classList.remove('active');
+    UI.renderChats();
+    UI.renderHistory();
+  },
+
+  renderTransactions() {
+    const chat = this.getActiveChat();
+    const list = document.getElementById('tx-list');
+    if (!chat) return;
+    const txs = (chat.transactions || []).slice().sort((a, b) => a.createdAt - b.createdAt);
+    if (!txs.length) {
+      list.innerHTML = `<div class="empty-state">No transactions recorded yet.<br>Select an item below and enter an amount.</div>`;
+      return;
+    }
+    list.innerHTML = txs.map(t => {
+      const editBadge = t.editCount > 0 ? `<span class="badge badge-edit">Edited ${t.editCount}x</span>` : '';
+      const delBadge = t.deletedAt ? `<span class="badge badge-deleted">Deleted</span>` : '';
+      return `
+        <div class="tx-bubble ${t.deletedAt ? 'deleted' : ''}" onclick="ChatUI.openEditTxModal('${t.id}')">
+          <div style="min-width:0;">
+            <div class="tx-main">${Utils.escapeHTML(t.itemName)} ${editBadge} ${delBadge}</div>
+            <div class="tx-time">${Utils.formatTime12(t.createdAt)}</div>
+          </div>
+          <div class="tx-amount">${Utils.formatCurrency(t.amount)}</div>
+        </div>
+      `;
+    }).join('');
+    list.scrollTop = list.scrollHeight;
+  },
+
+  renderKeywords() {
+    const bar = document.getElementById('keywords-bar');
+    const seen = new Set();
+    const unique = [];
+    for (const item of State.items) {
+      const key = item.name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        unique.push(item.name);
+      }
+    }
+    if (!unique.length) {
+      bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'flex';
+    bar.innerHTML = unique.map(name =>
+      `<button type="button" class="kw-chip" onclick="Entry.selectItem(${JSON.stringify(name).replace(/"/g, '&quot;')}, false)">${Utils.escapeHTML(name)}</button>`
+    ).join('');
+  },
+
+  openEditTxModal(txId) {
+    const chat = this.getActiveChat();
+    if (!chat) return;
+    const tx = (chat.transactions || []).find(t => t.id === txId);
+    if (!tx) return;
+
+    document.getElementById('edit-tx-id').value = tx.id;
+    document.getElementById('edit-tx-name').value = tx.itemName;
+    document.getElementById('edit-tx-amount').value = tx.amount;
+    document.getElementById('btn-delete-tx').style.display = tx.deletedAt ? 'none' : 'inline-flex';
+    document.getElementById('btn-save-edit-tx').style.display = tx.deletedAt ? 'none' : 'inline-flex';
+
+    document.getElementById('edit-tx-meta').innerHTML =
+      `Created: <strong>${Utils.formatDateTime(tx.createdAt)}</strong><br>` +
+      `Total edits: <strong>${tx.editCount || 0}</strong>` +
+      (tx.deletedAt ? `<br><span style="color:var(--danger);">Deleted at ${Utils.formatDateTime(tx.deletedAt)}</span>` : '');
+
+    const events = (chat.auditEvents || []).filter(e => e.transactionId === tx.id);
+    document.getElementById('edit-tx-audit').innerHTML = events.length
+      ? events.map(e => `
+          <div class="audit-entry ${e.eventType === 'DELETE' ? 'delete-evt' : ''}">
+            <strong>${Utils.escapeHTML(e.eventType)}</strong> (${Utils.formatDateTime(e.timestamp)})<br>
+            ${e.previousValue ? `${Utils.escapeHTML(e.previousValue.itemName)} ${Utils.formatCurrency(e.previousValue.amount)}` : ''}
+            ${e.newValue ? ` → ${Utils.escapeHTML(e.newValue.itemName)} ${Utils.formatCurrency(e.newValue.amount)}` : ''}
+          </div>
+        `).join('')
+      : '<div style="font-size:12px;color:var(--grey);">No edit history yet.</div>';
+
+    UI.openModal('modal-edit-tx');
+  },
+
+  async saveTransactionEdit() {
+    const chat = this.getActiveChat();
+    if (!chat) return;
+    const txId = document.getElementById('edit-tx-id').value;
+    const newName = document.getElementById('edit-tx-name').value.trim();
+    const newAmount = parseFloat(document.getElementById('edit-tx-amount').value);
+
+    if (!newName) { Utils.toast('Item name cannot be empty.'); return; }
+    if (!Number.isFinite(newAmount) || newAmount <= 0) { Utils.toast('Enter a valid amount greater than 0.'); return; }
+
+    const tx = chat.transactions.find(t => t.id === txId);
+    if (!tx) return;
+    if (tx.itemName === newName && Number(tx.amount) === newAmount) {
+      UI.closeModal('modal-edit-tx');
+      return;
+    }
+
+    const prev = { itemName: tx.itemName, amount: tx.amount };
+    const now = Date.now();
+    tx.itemName = newName;
+    tx.amount = newAmount;
+    tx.updatedAt = now;
+    tx.editCount = (tx.editCount || 0) + 1;
+
+    chat.auditEvents.push({
+      id: Utils.uid('aud'),
+      chatId: chat.id,
+      transactionId: tx.id,
+      eventType: 'EDIT',
+      previousValue: prev,
+      newValue: { itemName: newName, amount: newAmount },
+      timestamp: now
+    });
+
+    await DB.put('chats', chat);
+    UI.closeModal('modal-edit-tx');
+    this.renderTransactions();
+    Utils.toast('Transaction updated (audit saved).');
+  },
+
+  async deleteTransaction() {
+    const chat = this.getActiveChat();
+    if (!chat) return;
+    const txId = document.getElementById('edit-tx-id').value;
+    const tx = chat.transactions.find(t => t.id === txId);
+    if (!tx) return;
+    if (!confirm(`Delete "${tx.itemName} (${Utils.formatCurrency(tx.amount)})"?\nA deletion record will be kept in the audit trail.`)) return;
+
+    const now = Date.now();
+    tx.deletedAt = now;
+    tx.updatedAt = now;
+    chat.auditEvents.push({
+      id: Utils.uid('aud'),
+      chatId: chat.id,
+      transactionId: tx.id,
+      eventType: 'DELETE',
+      previousValue: { itemName: tx.itemName, amount: tx.amount },
+      newValue: null,
+      timestamp: now
+    });
+
+    await DB.put('chats', chat);
+    UI.closeModal('modal-edit-tx');
+    this.renderTransactions();
+    Utils.toast('Transaction deleted (audit preserved).');
+  }
+};
+
+/* =========================================================
+   TRANSACTION ENTRY ENGINE
+   ========================================================= */
+const Entry = {
+  selectedItem: '',
+  isCustom: false,
+  amountStr: '',
+  kbdMode: 'num', // 'num' | 'alpha'
+
+  initAlphaPad() {
+    const rows = [
+      ['Q','W','E','R','T','Y','U','I','O','P'],
+      ['A','S','D','F','G','H','J','K','L'],
+      ['Z','X','C','V','B','N','M','⌫']
+    ];
+    const pad = document.getElementById('alpha-pad');
+    pad.innerHTML = rows.map(r => `
+      <div class="alpha-row">
+        ${r.map(k => `<button type="button" class="alpha-key" onclick="Entry.pressAlpha('${k}')">${k}</button>`).join('')}
+      </div>
+    `).join('') + `
+      <div class="alpha-row">
+        <button type="button" class="alpha-key wide" onclick="Entry.clearItemName()">Clear</button>
+        <button type="button" class="alpha-key" style="flex:3;" onclick="Entry.pressAlpha(' ')">SPACE</button>
+        <button type="button" class="alpha-key done" onclick="Entry.toggleKeyboard('num')">DONE</button>
+      </div>
+    `;
+  },
+
+  renderItems() {
+    const query = (document.getElementById('item-search').value || '').trim().toLowerCase();
+    const grid = document.getElementById('items-grid');
+    const filtered = State.items.filter(it => it.name.toLowerCase().includes(query));
+    if (!filtered.length) {
+      grid.innerHTML = `<span style="font-size:12px;color:var(--grey);padding:6px;">No matching items. Tap + ADD ITEM or Custom.</span>`;
+      return;
+    }
+    grid.innerHTML = filtered.map(it => `
+      <button type="button" class="item-chip ${this.selectedItem === it.name ? 'selected' : ''}"
+        onclick="Entry.selectItem(${JSON.stringify(it.name).replace(/"/g, '&quot;')}, false)">
+        ${Utils.escapeHTML(it.name)}
+      </button>
+    `).join('');
+  },
+
+  selectItem(name, custom = false) {
+    this.selectedItem = name;
+    this.isCustom = custom;
+    this.updateDisplay();
+    this.renderItems();
+  },
+
+  setCustomMode() {
+    this.isCustom = true;
+    this.toggleKeyboard('alpha');
+    this.updateDisplay();
+  },
+
+  toggleKeyboard(forceMode) {
+    const target = forceMode || (this.kbdMode === 'num' ? 'alpha' : 'num');
+    this.kbdMode = target;
+    document.getElementById('numpad').style.display = target === 'num' ? 'grid' : 'none';
+    document.getElementById('alpha-pad').classList.toggle('active', target === 'alpha');
+    document.getElementById('toggle-kbd-btn').textContent = target === 'num' ? 'ABC ITEM NAME' : '123 AMOUNT';
+  },
+
+  pressAlpha(k) {
+    this.isCustom = true;
+    if (k === '⌫') this.selectedItem = this.selectedItem.slice(0, -1);
+    else this.selectedItem += k;
+    this.updateDisplay();
+  },
+
+  clearItemName() {
+    this.selectedItem = '';
+    this.updateDisplay();
+  },
+
+  pressDigit(ch) {
+    if (ch === '.' && this.amountStr.includes('.')) return;
+    if (ch === '.' && !this.amountStr) { this.amountStr = '0.'; }
+    else {
+      if (this.amountStr === '0' && ch !== '.') this.amountStr = ch;
+      else this.amountStr += ch;
+    }
+    this.updateDisplay();
+  },
+
+  backspace() {
+    if (this.kbdMode === 'alpha') {
+      this.selectedItem = this.selectedItem.slice(0, -1);
+    } else {
+      this.amountStr = this.amountStr.slice(0, -1);
+    }
+    this.updateDisplay();
+  },
+
+  clearAmount() {
+    this.amountStr = '';
+    this.updateDisplay();
+  },
+
+  clearAll() {
+    this.selectedItem = '';
+    this.isCustom = false;
+    this.amountStr = '';
+    this.toggleKeyboard('num');
+    this.updateDisplay();
+    this.renderItems();
+  },
+
+  updateDisplay() {
+    document.getElementById('selected-item-label').textContent =
+      this.selectedItem ? this.selectedItem : 'No item selected';
+    const showSaveCustom = this.isCustom && this.selectedItem.trim().length > 0 &&
+      !State.items.some(i => i.name.toLowerCase() === this.selectedItem.trim().toLowerCase());
+    document.getElementById('custom-item-save-wrap').style.display = showSaveCustom ? 'block' : 'none';
+
+    const num = parseFloat(this.amountStr);
+    if (!this.amountStr) {
+      document.getElementById('amount-display').textContent = '₦0';
+    } else if (this.amountStr.endsWith('.')) {
+      document.getElementById('amount-display').textContent = Utils.formatCurrency(num || 0) + '.';
+    } else {
+      document.getElementById('amount-display').textContent = Utils.formatCurrency(num || 0);
+    }
+  },
+
+  async saveNewRegisteredItem() {
+    const name = document.getElementById('new-item-name').value.trim();
+    if (!name) { Utils.toast('Enter an item name.'); return; }
+    if (State.items.some(i => i.name.toLowerCase() === name.toLowerCase())) {
+      Utils.toast('Item already registered.');
+      return;
+    }
+    const now = Date.now();
+    const item = { id: Utils.uid('item'), name, createdAt: now, updatedAt: now };
+    State.items.push(item);
+    await DB.put('items', item);
+    UI.closeModal('modal-add-item');
+    this.renderItems();
+    ChatUI.renderKeywords();
+    UI.renderSettings();
+    Utils.toast(`"${name}" registered.`);
+  },
+
+  async saveCurrentCustomAsRegistered() {
+    const name = this.selectedItem.trim();
+    if (!name) return;
+    if (State.items.some(i => i.name.toLowerCase() === name.toLowerCase())) return;
+    const now = Date.now();
+    const item = { id: Utils.uid('item'), name, createdAt: now, updatedAt: now };
+    State.items.push(item);
+    await DB.put('items', item);
+    this.isCustom = false;
+    this.updateDisplay();
+    this.renderItems();
+    ChatUI.renderKeywords();
+    Utils.toast(`"${name}" saved to registered items.`);
+  },
+
+  async saveTransaction() {
+    const chat = ChatUI.getActiveChat();
+    if (!chat) return;
+    const itemName = this.selectedItem.trim();
+    const amount = parseFloat(this.amountStr);
+
+    if (!itemName) { Utils.toast('Select or enter an item name.'); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { Utils.toast('Enter a valid amount greater than 0.'); return; }
+
+    const now = Date.now();
+    const tx = {
+      id: Utils.uid('tx'),
+      chatId: chat.id,
+      itemName,
+      amount,
+      createdAt: now,
+      updatedAt: now,
+      editCount: 0,
+      deletedAt: null
+    };
+    chat.transactions.push(tx);
+    await DB.put('chats', chat);
+
+    const keep = document.getElementById('keep-item-selected').checked;
+    this.amountStr = '';
+    if (!keep) {
+      this.selectedItem = '';
+      this.isCustom = false;
+    }
+    this.updateDisplay();
+    this.renderItems();
+    ChatUI.renderTransactions();
+  }
+};
+
+/* Physical Keyboard Support */
+document.addEventListener('keydown', (e) => {
+  if (!State.unlocked || !State.activeChatId) return;
+  if (document.querySelector('.modal-backdrop.active')) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const now = Date.now();
+    if (now - State.lastEnterTime < 350) return;
+    State.lastEnterTime = now;
+    Entry.saveTransaction();
+  } else if (e.key === 'Backspace') {
+    e.preventDefault();
+    Entry.backspace();
+  } else if (e.key === 'Escape') {
+    Entry.clearAll();
+  } else if (Entry.kbdMode === 'num' && /^[0-9.]$/.test(e.key)) {
+    Entry.pressDigit(e.key);
+  } else if (Entry.kbdMode === 'alpha' && /^[a-zA-Z ]$/.test(e.key)) {
+    Entry.pressAlpha(e.key.toUpperCase());
+  }
+});
+
+/* =========================================================
+   REPORT GENERATION (Offline Canvas JPG + Native Print PDF)
+   ========================================================= */
+const Reports = {
+  _filename(chat, suffix) {
+    const d = Utils.formatDateReadable(chat.recordingDate).replace(/[,\s]+/g, '_');
+    return `Kasuu_${d}_${suffix}.jpg`;
+  },
+
+  _drawWatermark(ctx, w, h) {
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-Math.PI / 5);
+    ctx.font = '900 180px Arial, sans-serif';
+    ctx.fillStyle = 'rgba(8, 197, 229, 0.09)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KASUU APP', 0, 0);
+    ctx.restore();
+  },
+
+  exportAnalyticsJPG(chatId) {
+    const chat = State.chats.find(c => c.id === chatId);
+    if (!chat) return;
+    const st = Stats.compute(chat);
+
+    const W = 2480, H = 3508; // Portrait A4 @ 300 DPI
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    this._drawWatermark(ctx, W, H);
+
+    // Header
+    ctx.fillStyle = '#08C5E5';
+    ctx.fillRect(0, 0, W, 220);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 84px Arial, sans-serif';
+    ctx.fillText('KASUU APP', 110, 120);
+    ctx.font = '42px Arial, sans-serif';
+    ctx.fillText('Financial Analytics Report', 110, 180);
+
+    let y = 320;
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 46px Arial, sans-serif';
+    ctx.fillText(`Date: ${Utils.formatDateReadable(chat.recordingDate)}`, 110, y);
+    y += 64;
+    ctx.font = '38px Arial, sans-serif';
+    ctx.fillStyle = '#555';
+    ctx.fillText(`Start: ${Utils.formatTime12(chat.startTime)}  |  Close: ${chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Open'}  |  Duration: ${st.durationLabel}`, 110, y);
+    if (chat.author) { y += 54; ctx.fillText(`Author: ${chat.author}`, 110, y); }
+
+    // Summary Box
+    y += 80;
+    ctx.fillStyle = '#e7f9fc';
+    ctx.fillRect(110, y, W - 220, 320);
+    ctx.strokeStyle = '#08C5E5';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(110, y, W - 220, 320);
+
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 40px Arial, sans-serif';
+    ctx.fillText(`Total Sales: ${Utils.formatCurrency(st.totalSales)}`, 150, y + 75);
+    ctx.fillText(`Active Transactions: ${st.totalTx}`, 150, y + 145);
+    ctx.fillText(`Average Transaction: ${Utils.formatCurrency(st.average)}`, 150, y + 215);
+    ctx.fillText(`Transactions / Hour: ${st.txPerHour.toFixed(2)}`, 150, y + 285);
+
+    ctx.fillText(`Highest: ${Utils.formatCurrency(st.highest)}`, 1320, y + 75);
+    ctx.fillText(`Lowest: ${Utils.formatCurrency(st.lowest)}`, 1320, y + 145);
+    ctx.fillText(`Edited Tx: ${st.editedTxCount} (Edits: ${st.totalEdits})`, 1320, y + 215);
+    ctx.fillText(`Deleted Tx: ${st.deletedCount}`, 1320, y + 285);
+
+    // Histogram
+    y += 420;
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 44px Arial, sans-serif';
+    ctx.fillText('Hourly Transaction Histogram', 110, y);
+    y += 40;
+    const chartX = 180, chartY = y, chartW = W - 320, chartH = 520;
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(chartX, chartY, chartW, chartH);
+
+    if (st.hourlyList.length) {
+      const maxCount = Math.max(...st.hourlyList.map(h => h.count), 1);
+      const barW = Math.min(180, (chartW - 80) / st.hourlyList.length - 30);
+      st.hourlyList.forEach((h, i) => {
+        const bx = chartX + 40 + i * (barW + 30);
+        const bh = (h.count / maxCount) * (chartH - 110);
+        const by = chartY + chartH - 50 - bh;
+        ctx.fillStyle = '#08C5E5';
+        ctx.fillRect(bx, by, barW, bh);
+        ctx.fillStyle = '#15243A';
+        ctx.font = 'bold 30px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${h.count} (${h.pct.toFixed(0)}%)`, bx + barW / 2, by - 14);
+        ctx.font = '30px Arial, sans-serif';
+        ctx.fillText(h.label, bx + barW / 2, chartY + chartH - 12);
+      });
+      ctx.textAlign = 'left';
+    } else {
+      ctx.fillStyle = '#858585';
+      ctx.font = '36px Arial, sans-serif';
+      ctx.fillText('No active transactions to plot.', chartX + 60, chartY + chartH / 2);
+    }
+
+    // Transaction Table
+    y += chartH + 100;
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 44px Arial, sans-serif';
+    ctx.fillText('Transaction Details', 110, y);
+    y += 30;
+    const cols = [110, 240, 1120, 1520, 2000];
+    ctx.fillStyle = '#e7f9fc';
+    ctx.fillRect(110, y, W - 220, 68);
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 32px Arial, sans-serif';
+    ctx.fillText('S/N', cols[0] + 15, y + 46);
+    ctx.fillText('Item Name', cols[1] + 15, y + 46);
+    ctx.fillText('Amount', cols[2] + 15, y + 46);
+    ctx.fillText('Time', cols[3] + 15, y + 46);
+    ctx.fillText('Edits', cols[4] + 15, y + 46);
+    y += 68;
+
+    ctx.font = '30px Arial, sans-serif';
+    st.activeTx.slice(0, 32).forEach((t, idx) => {
+      if (y > H - 220) return;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(110, y, W - 220, 58);
+      ctx.fillStyle = '#15243A';
+      ctx.fillText(String(idx + 1), cols[0] + 15, y + 40);
+      ctx.fillText(t.itemName.slice(0, 34), cols[1] + 15, y + 40);
+      ctx.fillText(Utils.formatCurrency(t.amount), cols[2] + 15, y + 40);
+      ctx.fillText(Utils.formatTime12(t.createdAt), cols[3] + 15, y + 40);
+      ctx.fillText(String(t.editCount || 0), cols[4] + 15, y + 40);
+      y += 58;
+    });
+
+    this._downloadCanvas(canvas, this._filename(chat, 'Financial_Report'));
+  },
+
+  exportSpreadsheetJPG(chatId) {
+    const chat = State.chats.find(c => c.id === chatId);
+    if (!chat) return;
+    const st = Stats.compute(chat);
+
+    const W = 2480, H = 3508;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    this._drawWatermark(ctx, W, H);
+
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 64px Arial, sans-serif';
+    ctx.fillText('KASUU APP — TRANSACTION WORKSHEET', 110, 140);
+    ctx.font = '38px Arial, sans-serif';
+    ctx.fillStyle = '#555';
+    ctx.fillText(`Date: ${Utils.formatDateReadable(chat.recordingDate)}   |   Start: ${Utils.formatTime12(chat.startTime)}   |   Close: ${chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Open'}`, 110, 210);
+
+    let y = 290;
+    const cols = [110, 260, 1180, 1600, 2060];
+    ctx.fillStyle = '#36A853';
+    ctx.fillRect(110, y, W - 220, 74);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.fillText('S/N', cols[0] + 15, y + 48);
+    ctx.fillText('Item Name', cols[1] + 15, y + 48);
+    ctx.fillText('Amount', cols[2] + 15, y + 48);
+    ctx.fillText('Transaction Time', cols[3] + 15, y + 48);
+    ctx.fillText('Edit Count', cols[4] + 15, y + 48);
+    y += 74;
+
+    ctx.font = '32px Arial, sans-serif';
+    st.activeTx.forEach((t, idx) => {
+      if (y > H - 420) return;
+      ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+      ctx.fillRect(110, y, W - 220, 62);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(110, y, W - 220, 62);
+      ctx.fillStyle = '#15243A';
+      ctx.fillText(String(idx + 1), cols[0] + 15, y + 42);
+      ctx.fillText(t.itemName.slice(0, 38), cols[1] + 15, y + 42);
+      ctx.fillText(Utils.formatCurrency(t.amount), cols[2] + 15, y + 42);
+      ctx.fillText(Utils.formatTime12(t.createdAt), cols[3] + 15, y + 42);
+      ctx.fillText(String(t.editCount || 0), cols[4] + 15, y + 42);
+      y += 62;
+    });
+
+    y += 60;
+    ctx.fillStyle = '#e7f9fc';
+    ctx.fillRect(110, y, W - 220, 220);
+    ctx.strokeStyle = '#08C5E5';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(110, y, W - 220, 220);
+    ctx.fillStyle = '#15243A';
+    ctx.font = 'bold 42px Arial, sans-serif';
+    ctx.fillText(`Total Sales: ${Utils.formatCurrency(st.totalSales)}`, 150, y + 80);
+    ctx.fillText(`Total Count: ${st.totalTx}`, 150, y + 160);
+    ctx.fillText(`Average: ${Utils.formatCurrency(st.average)}`, 1100, y + 80);
+    ctx.fillText(`Highest: ${Utils.formatCurrency(st.highest)}  |  Lowest: ${Utils.formatCurrency(st.lowest)}`, 1100, y + 160);
+
+    this._downloadCanvas(canvas, this._filename(chat, 'Spreadsheet_Report'));
+  },
+
+  _downloadCanvas(canvas, filename) {
+    try {
+      const url = canvas.toDataURL('image/jpeg', 0.92);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      Utils.toast('JPG report generated.');
+    } catch (e) {
+      Utils.toast('JPG generation failed (memory limit).');
+    }
+  },
+
+  printPDF(chatId) {
+    const chat = State.chats.find(c => c.id === chatId);
+    if (!chat) return;
+    const st = Stats.compute(chat);
+    const rows = st.activeTx.map((t, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${Utils.escapeHTML(t.itemName)}</td>
+        <td>${Utils.formatCurrency(t.amount)}</td>
+        <td>${Utils.formatTime12(t.createdAt)}</td>
+        <td>${t.editCount || 0}</td>
+      </tr>
+    `).join('');
+
+    const audits = (chat.auditEvents || []).map(e => `
+      <tr>
+        <td>${Utils.escapeHTML(e.eventType)}</td>
+        <td>${e.previousValue ? Utils.escapeHTML(e.previousValue.itemName) + ' ' + Utils.formatCurrency(e.previousValue.amount) : '—'}</td>
+        <td>${e.newValue ? Utils.escapeHTML(e.newValue.itemName) + ' ' + Utils.formatCurrency(e.newValue.amount) : 'Deleted'}</td>
+        <td>${Utils.formatDateTime(e.timestamp)}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('print-report-container').innerHTML = `
+      <div class="print-watermark">KASUU APP</div>
+      <div class="print-content">
+        <h1 style="margin:0;color:#08C5E5;">KASUU APP</h1>
+        <p style="margin:4px 0 12px 0;font-size:13px;">
+          <strong>Date:</strong> ${Utils.escapeHTML(Utils.formatDateReadable(chat.recordingDate))} |
+          <strong>Start:</strong> ${Utils.escapeHTML(Utils.formatTime12(chat.startTime))} |
+          <strong>Close:</strong> ${chat.closedAt ? Utils.formatTime12(chat.closedAt) : 'Open'} |
+          <strong>Duration:</strong> ${Utils.escapeHTML(st.durationLabel)}
+          ${chat.author ? ' | <strong>Author:</strong> ' + Utils.escapeHTML(chat.author) : ''}
+        </p>
+        <p style="font-size:13px;background:#e7f9fc;padding:8px 10px;border:1px solid #08C5E5;">
+          <strong>Total Sales:</strong> ${Utils.formatCurrency(st.totalSales)} &nbsp;|&nbsp;
+          <strong>Active Tx:</strong> ${st.totalTx} &nbsp;|&nbsp;
+          <strong>Avg:</strong> ${Utils.formatCurrency(st.average)} &nbsp;|&nbsp;
+          <strong>High:</strong> ${Utils.formatCurrency(st.highest)} &nbsp;|&nbsp;
+          <strong>Low:</strong> ${Utils.formatCurrency(st.lowest)} &nbsp;|&nbsp;
+          <strong>Edits:</strong> ${st.totalEdits} &nbsp;|&nbsp;
+          <strong>Deleted:</strong> ${st.deletedCount}
+        </p>
+        <h3 style="margin-bottom:4px;">Transactions</h3>
+        <table class="print-table">
+          <thead><tr><th>S/N</th><th>Item Name</th><th>Amount</th><th>Time</th><th>Edit Count</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="5">No active transactions.</td></tr>'}</tbody>
+        </table>
+        ${audits ? `
+          <h3 style="margin-top:18px;margin-bottom:4px;">Audit Trail</h3>
+          <table class="print-table">
+            <thead><tr><th>Event</th><th>Previous</th><th>Updated</th><th>Timestamp</th></tr></thead>
+            <tbody>${audits}</tbody>
+          </table>
+        ` : ''}
+      </div>
+    `;
+    window.print();
+  }
+};
+
+/* =========================================================
+   BACKUP & RECOVERY (JSON)
+   ========================================================= */
+const Backup = {
+  exportJSON() {
+    const payload = {
+      app: 'KASUU APP',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      chats: State.chats,
+      items: State.items
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Kasuu_Backup_${Utils.todayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    Utils.toast('Backup exported.');
+  },
+
+  async importJSON(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!Array.isArray(data.chats) || !Array.isArray(data.items)) {
+        Utils.toast('Invalid backup file format.');
+        return;
+      }
+      if (!confirm(`Import ${data.chats.length} chat(s) and ${data.items.length} item(s)?\nThis will merge with your existing data.`)) return;
+
+      for (const c of data.chats) {
+        if (!c || !c.id) continue;
+        const idx = State.chats.findIndex(x => x.id === c.id);
+        if (idx >= 0) State.chats[idx] = c;
+        else State.chats.push(c);
+        await DB.put('chats', c);
+      }
+      for (const it of data.items) {
+        if (!it || !it.id) continue;
+        const idx = State.items.findIndex(x => x.id === it.id);
+        if (idx >= 0) State.items[idx] = it;
+        else State.items.push(it);
+        await DB.put('items', it);
+      }
+      UI.renderChats();
+      UI.renderHistory();
+      UI.renderSettings();
+      Utils.toast('Backup restored successfully.');
+    } catch {
+      Utils.toast('Failed to import backup JSON.');
+    }
+  }
+};
+
+/* =========================================================
+   BOOTSTRAPPING
+   ========================================================= */
+async function bootstrap() {
+  await DB.init();
+  State.chats = await DB.getAll('chats');
+  State.items = await DB.getAll('items');
+  const settingsArr = await DB.getAll('settings');
+  State.settings = {};
+  settingsArr.forEach(s => { State.settings[s.key] = s.value; });
+
+  Entry.initAlphaPad();
+  UI.renderChats();
+  UI.renderHistory();
+  UI.renderSettings();
+  Auth.showLockScreen();
+}
+
+bootstrap();
+</script>
+</body>
+</html>
