@@ -1204,42 +1204,93 @@
     }
   };
 
-// =========================================================================
+  // =========================================================================
   // 7. REPORT STATS & CHARTS (LINE, BAR, PIE — REPLACING HISTOGRAM)
   // =========================================================================
   const computeChatStats = (chatId) => {
     const allTx = state.data.transactions.filter(t => t.chatId === chatId);
-    const activeTx = allTx.filter(t => !t.deletedAt);
+    const activeTx = allTx
+      .filter(t => !t.deletedAt)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     const deletedTx = allTx.filter(t => !!t.deletedAt);
     const edits = state.data.auditEvents.filter(a => a.chatId === chatId && a.eventType === "EDIT");
-    const editedTxCount = activeTx.filter(t => (t.editCount || 0) > 0).length;
-    const totalSales = activeTx.reduce((s, t) => s + Number(t.amount || 0), 0);
-    const amounts = activeTx.map(t => Number(t.amount || 0));
+
+    // Reconcile per-transaction edit counts from auditEvents as a safety net
+    const editCountByTx = {};
+    edits.forEach(e => {
+      if (e.transactionId) {
+        editCountByTx[e.transactionId] = (editCountByTx[e.transactionId] || 0) + 1;
+      }
+    });
+    const normalizedActiveTx = activeTx.map(t => ({
+      ...t,
+      editCount: Math.max(Number(t.editCount || 0), editCountByTx[t.id] || 0)
+    }));
+
+    const editedTxCount = normalizedActiveTx.filter(t => (t.editCount || 0) > 0).length;
+    const totalSales = normalizedActiveTx.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const amounts = normalizedActiveTx.map(t => Number(t.amount || 0));
     const highest = amounts.length ? Math.max(...amounts) : 0;
     const lowest = amounts.length ? Math.min(...amounts) : 0;
-    const avg = activeTx.length ? totalSales / activeTx.length : 0;
+    const avg = normalizedActiveTx.length ? totalSales / normalizedActiveTx.length : 0;
 
-    // By hour
-    const byHour = {};
+    // Cumulative sales after every active transaction (chronological)
+    let runningTotal = 0;
+    const cumulativeSeries = normalizedActiveTx.map((t, idx) => {
+      runningTotal += Number(t.amount || 0);
+      const d = new Date(t.createdAt);
+      const label = `#${idx + 1} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+      return {
+        index: idx + 1,
+        label,
+        itemName: t.itemName,
+        amount: Number(t.amount || 0),
+        cumulative: runningTotal
+      };
+    });
+
+    // Hourly buckets (default), or 30-min intervals when session spans <= 2 hours
+    const byBucket = {};
+    let useSubHour = false;
+    if (normalizedActiveTx.length >= 2) {
+      const spanMs = new Date(normalizedActiveTx[normalizedActiveTx.length - 1].createdAt) - new Date(normalizedActiveTx[0].createdAt);
+      const distinctHours = new Set(normalizedActiveTx.map(t => new Date(t.createdAt).getHours())).size;
+      useSubHour = spanMs <= 2 * 3600000 && distinctHours <= 2;
+    }
+    const intervalMins = useSubHour ? 30 : 60;
+
+    normalizedActiveTx.forEach(t => {
+      const d = new Date(t.createdAt);
+      const h = d.getHours();
+      const m = d.getMinutes();
+      const bucketIdx = useSubHour ? h * 2 + (m >= 30 ? 1 : 0) : h;
+      const label = useSubHour
+        ? `${h % 12 || 12}:${m >= 30 ? "30" : "00"}${h >= 12 ? "PM" : "AM"}`
+        : `${h % 12 || 12}${h >= 12 ? "PM" : "AM"}`;
+      if (!byBucket[bucketIdx]) byBucket[bucketIdx] = { label, count: 0, sales: 0 };
+      byBucket[bucketIdx].count += 1;
+      byBucket[bucketIdx].sales += Number(t.amount || 0);
+    });
+    const hoursSorted = Object.keys(byBucket)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .map(k => byBucket[k]);
+
+    // Item percentage contribution
     const byItem = {};
-    activeTx.forEach(t => {
-      const h = new Date(t.createdAt).getHours();
-      const label = `${h % 12 || 12}${h >= 12 ? "PM" : "AM"}`;
-      if (!byHour[h]) byHour[h] = { label, count: 0, sales: 0 };
-      byHour[h].count += 1;
-      byHour[h].sales += Number(t.amount || 0);
+    normalizedActiveTx.forEach(t => {
       byItem[t.itemName] = (byItem[t.itemName] || 0) + Number(t.amount || 0);
     });
-    const hoursSorted = Object.keys(byHour).map(Number).sort((a, b) => a - b).map(k => byHour[k]);
     const itemsSorted = Object.entries(byItem).sort((a, b) => b[1] - a[1]);
 
     return {
-      allTx, activeTx, deletedTx, edits, editedTxCount,
-      totalSales, highest, lowest, avg, hoursSorted, itemsSorted
+      allTx, activeTx: normalizedActiveTx, deletedTx, edits, editedTxCount,
+      totalSales, highest, lowest, avg,
+      cumulativeSeries, hoursSorted, intervalMins, itemsSorted
     };
   };
 
-  const drawChartLine = (ctx, x, y, w, h, hours) => {
+  const drawChartLine = (ctx, x, y, w, h, series) => {
     ctx.save();
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(x, y, w, h);
@@ -1247,49 +1298,74 @@
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = "#15243A";
     ctx.font = "bold 18px sans-serif";
-    ctx.fillText("Line Graph: Cumulative Sales Over Session", x + 12, y + 26);
+    ctx.fillText("Line Graph: Cumulative Sales (Per Transaction)", x + 12, y + 26);
 
-    if (!hours.length) {
+    if (!series || !series.length) {
       ctx.fillStyle = "#858585";
       ctx.font = "15px sans-serif";
       ctx.fillText("No transaction data", x + w / 2 - 65, y + h / 2);
       ctx.restore();
       return;
     }
-    let running = 0;
-    const pts = hours.map(hr => { running += hr.sales; return { label: hr.label, val: running }; });
-    const maxVal = running || 1;
-    const padL = 65, padR = 24, padT = 48, padB = 34;
+
+    const maxVal = series[series.length - 1].cumulative || 1;
+    const padL = 72, padR = 28, padT = 48, padB = 36;
     const pw = w - padL - padR, ph = h - padT - padB;
+
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 4; g++) {
+      const gy = y + padT + (ph * g) / 4;
+      ctx.beginPath();
+      ctx.moveTo(x + padL, gy);
+      ctx.lineTo(x + w - padR, gy);
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = "#08C5E5";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    pts.forEach((p, i) => {
-      const px = x + padL + (pts.length === 1 ? pw / 2 : (i / (pts.length - 1)) * pw);
-      const py = y + padT + ph - (p.val / maxVal) * ph;
+    series.forEach((pt, i) => {
+      const px = x + padL + (series.length === 1 ? pw / 2 : (i / (series.length - 1)) * pw);
+      const py = y + padT + ph - (pt.cumulative / maxVal) * ph;
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     });
     ctx.stroke();
 
-    ctx.fillStyle = "#15243A";
-    ctx.font = "12px sans-serif";
-    pts.forEach((p, i) => {
-      const px = x + padL + (pts.length === 1 ? pw / 2 : (i / (pts.length - 1)) * pw);
-      const py = y + padT + ph - (p.val / maxVal) * ph;
+    // Pixel-spaced x-axis labels so the final label (#26) never collides with #25
+    const minLabelGap = 34;
+    let lastLabelX = -Infinity;
+    const lastIdx = series.length - 1;
+    ctx.font = "11px sans-serif";
+    series.forEach((pt, i) => {
+      const px = x + padL + (series.length === 1 ? pw / 2 : (i / lastIdx) * pw);
+      const py = y + padT + ph - (pt.cumulative / maxVal) * ph;
       ctx.beginPath();
-      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = "#36A853";
       ctx.fill();
-      ctx.fillStyle = "#15243A";
-      ctx.fillText(p.label, px - 14, y + h - 12);
+
+      const label = `#${pt.index}`;
+      const labelW = ctx.measureText(label).width;
+      const isLast = i === lastIdx;
+      const fitsAfterPrev = px - lastLabelX >= minLabelGap;
+      const fitsBeforeLast = isLast || (x + padL + pw) - px >= Math.max(minLabelGap, labelW + 10);
+
+      if (i === 0 || (isLast && fitsAfterPrev) || (fitsAfterPrev && fitsBeforeLast)) {
+        ctx.fillStyle = "#15243A";
+        ctx.fillText(label, px - labelW / 2, y + h - 12);
+        lastLabelX = px;
+      }
     });
+
+    ctx.fillStyle = "#15243A";
+    ctx.font = "12px sans-serif";
     ctx.fillText(formatCurrency(maxVal), x + 6, y + padT + 10);
     ctx.fillText("₦0", x + 6, y + padT + ph);
     ctx.restore();
   };
 
-  const drawChartBar = (ctx, x, y, w, h, hours) => {
+  const drawChartBar = (ctx, x, y, w, h, hours, intervalMins = 60) => {
     ctx.save();
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(x, y, w, h);
@@ -1297,7 +1373,13 @@
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = "#15243A";
     ctx.font = "bold 18px sans-serif";
-    ctx.fillText("Bar Graph: Total Sales Per Hour", x + 12, y + 26);
+    ctx.fillText(
+      intervalMins < 60
+        ? `Bar Graph: Sales Per ${intervalMins}-Min Interval`
+        : "Bar Graph: Total Sales Per Hour",
+      x + 12,
+      y + 26
+    );
 
     if (!hours.length) {
       ctx.fillStyle = "#858585";
@@ -1307,9 +1389,9 @@
       return;
     }
     const maxVal = Math.max(...hours.map(hr => hr.sales), 1);
-    const padL = 65, padR = 20, padT = 48, padB = 34;
+    const padL = 72, padR = 20, padT = 48, padB = 36;
     const pw = w - padL - padR, ph = h - padT - padB;
-    const bw = Math.max(18, (pw / hours.length) * 0.65);
+    const bw = Math.max(16, (pw / hours.length) * 0.65);
 
     hours.forEach((hr, i) => {
       const bx = x + padL + i * (pw / hours.length) + ((pw / hours.length) - bw) / 2;
@@ -1336,7 +1418,7 @@
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = "#15243A";
     ctx.font = "bold 18px sans-serif";
-    ctx.fillText("Pie Chart: Sales Contribution by Item", x + 12, y + 26);
+    ctx.fillText("Pie Chart: Percentage Contribution by Item", x + 12, y + 26);
 
     if (!items.length) {
       ctx.fillStyle = "#858585";
@@ -1364,7 +1446,6 @@
       ctx.fill();
       ang += slice;
     });
-    // Legend
     ctx.font = "13px sans-serif";
     top.forEach(([name, val], i) => {
       const ly = y + 58 + i * 24;
@@ -1389,7 +1470,6 @@
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, W, H);
 
-    // Watermark
     ctx.save();
     ctx.translate(W / 2, H / 2);
     ctx.rotate(-0.55);
@@ -1399,7 +1479,6 @@
     ctx.fillText("KASUU APP", 0, 0);
     ctx.restore();
 
-    // Header
     ctx.fillStyle = "#08C5E5";
     ctx.fillRect(0, 0, W, 110);
     ctx.fillStyle = "#ffffff";
@@ -1415,7 +1494,6 @@
     ctx.textAlign = "left";
 
     let curY = 150;
-    // Summary bar
     ctx.fillStyle = "#e8fafe";
     ctx.fillRect(50, curY, W - 100, 90);
     ctx.fillStyle = "#15243A";
@@ -1429,14 +1507,13 @@
     curY += 120;
 
     if (type === "financial") {
-      drawChartLine(ctx, 50, curY, (W - 120) / 2, 240, stats.hoursSorted);
-      drawChartBar(ctx, 70 + (W - 120) / 2, curY, (W - 120) / 2, 240, stats.hoursSorted);
+      drawChartLine(ctx, 50, curY, (W - 120) / 2, 240, stats.cumulativeSeries);
+      drawChartBar(ctx, 70 + (W - 120) / 2, curY, (W - 120) / 2, 240, stats.hoursSorted, stats.intervalMins);
       curY += 265;
       drawChartPie(ctx, 50, curY, W - 100, 240, stats.itemsSorted);
       curY += 275;
     }
 
-    // Table header
     ctx.fillStyle = "#15243A";
     ctx.fillRect(50, curY, W - 100, 38);
     ctx.fillStyle = "#ffffff";
@@ -1479,9 +1556,9 @@
     let chartsHTML = "";
     if (type === "financial") {
       const c1 = document.createElement("canvas"); c1.width = 700; c1.height = 240;
-      drawChartLine(c1.getContext("2d"), 0, 0, 700, 240, stats.hoursSorted);
+      drawChartLine(c1.getContext("2d"), 0, 0, 700, 240, stats.cumulativeSeries);
       const c2 = document.createElement("canvas"); c2.width = 700; c2.height = 240;
-      drawChartBar(c2.getContext("2d"), 0, 0, 700, 240, stats.hoursSorted);
+      drawChartBar(c2.getContext("2d"), 0, 0, 700, 240, stats.hoursSorted, stats.intervalMins);
       const c3 = document.createElement("canvas"); c3.width = 700; c3.height = 240;
       drawChartPie(c3.getContext("2d"), 0, 0, 700, 240, stats.itemsSorted);
       chartsHTML = `<div class="print-charts">
@@ -1492,17 +1569,17 @@
     }
 
     const rows = stats.activeTx.map((t, i) => `
-      <tr>
-        <td>${i + 1}</td>
+      <tr style="break-inside:avoid;page-break-inside:avoid;">
+        <td style="white-space:nowrap;">${i + 1}</td>
         <td>${escapeHTML(t.itemName)}</td>
-        <td>${formatCurrency(t.amount)}</td>
-        <td>${formatTime12(t.createdAt)}</td>
-        <td>${t.editCount || 0}</td>
+        <td style="white-space:nowrap;">${formatCurrency(t.amount)}</td>
+        <td style="white-space:nowrap;">${formatTime12(t.createdAt)}</td>
+        <td style="white-space:nowrap;text-align:center;">${t.editCount || 0}</td>
       </tr>`).join("");
 
     const auditRows = stats.edits.map(e => `
-      <tr>
-        <td>${formatTime12(e.timestamp)}</td>
+      <tr style="break-inside:avoid;page-break-inside:avoid;">
+        <td style="white-space:nowrap;">${formatTime12(e.timestamp)}</td>
         <td>${escapeHTML(e.previousValue?.itemName)} ${formatCurrency(e.previousValue?.amount)}</td>
         <td>${escapeHTML(e.newValue?.itemName)} ${formatCurrency(e.newValue?.amount)}</td>
       </tr>`).join("");
@@ -1514,7 +1591,7 @@
         <h1 style="color:#08C5E5;margin-bottom:4px;">KASUU APP — ${type === "financial" ? "Financial Analytics Report" : "Spreadsheet Transaction Report"}</h1>
         <p><strong>${escapeHTML(bizName)}</strong> ${bizEmail ? `(${escapeHTML(bizEmail)})` : ""}</p>
         <p>Date: ${formatDateLong(chat.recordingDate)} | ${formatTime12(chat.startTime)} – ${chat.closedAt ? formatTime12(chat.closedAt) : "OPEN"} | Duration: ${formatDuration(chat.createdAt, chat.closedAt)}</p>
-        <table class="print-table">
+        <table class="print-table" style="table-layout:fixed;">
           <tr>
             <th>Total Sales</th><th>Transactions</th><th>Average</th><th>Highest</th><th>Lowest</th><th>Edits / Deleted</th>
           </tr>
@@ -1529,11 +1606,19 @@
         </table>
         ${chartsHTML}
         <h3>Transactions</h3>
-        <table class="print-table">
-          <thead><tr><th>S/N</th><th>Item Name</th><th>Amount</th><th>Transaction Time</th><th>Edit Count</th></tr></thead>
+        <table class="print-table" style="table-layout:fixed;">
+          <thead>
+            <tr>
+              <th style="width:9%;">S/N</th>
+              <th style="width:31%;">Item Name</th>
+              <th style="width:22%;">Amount</th>
+              <th style="width:25%;">Transaction Time</th>
+              <th style="width:13%;">Edit Count</th>
+            </tr>
+          </thead>
           <tbody>${rows || '<tr><td colspan="5">No active transactions.</td></tr>'}</tbody>
         </table>
-        ${auditRows ? `<h3>Audit History</h3><table class="print-table"><thead><tr><th>Edit Time</th><th>Previous Value</th><th>New Value</th></tr></thead><tbody>${auditRows}</tbody></table>` : ""}
+        ${auditRows ? `<h3>Audit History</h3><table class="print-table" style="table-layout:fixed;"><thead><tr><th style="width:22%;">Edit Time</th><th style="width:39%;">Previous Value</th><th style="width:39%;">New Value</th></tr></thead><tbody>${auditRows}</tbody></table>` : ""}
       </div>
     `;
     const prevTitle = document.title;
@@ -1543,6 +1628,8 @@
       document.title = prevTitle;
     }, 150);
   };
+
+  
 // =========================================================================
   // 8. RENDERING
   // =========================================================================
@@ -2165,23 +2252,91 @@
     e.target.value = "";
   };
 
-  // =========================================================================
+    // =========================================================================
   // 11. AUTH (REGISTER / LOGIN / FORGOT PASSWORD) & PIN LOCK
   // =========================================================================
+  const bindForgotPasswordButton = () => {
+    const btn = document.getElementById("forgot-pass-btn");
+    if (!btn) return;
+    btn.style.display = "block";
+    btn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const modalRoot = document.getElementById("modal-root");
+      if (modalRoot) modalRoot.style.zIndex = "250";
+
+      openModal(
+        "Forgot Password",
+        `<p style="font-size:0.9rem;line-height:1.5;">
+          Have you forgotten your password?<br><br>
+          You can start a new business registration, but doing so will permanently erase the business records currently stored on this device.<br><br>
+          If you need to recover access to your existing business and its records, contact Beone II Group at <strong>beoneiiigroup@gmail.com</strong> for password recovery assistance. Recovery may require a paid service.<br><br>
+          Starting afresh means your previous local business data will be erased.
+        </p>`,
+        [
+          {
+            label: "CONTACT SUPPORT",
+            cls: "btn-primary",
+            onClick: () => {
+              window.location.href = "mailto:beoneiiigroup@gmail.com?subject=KASUU%20APP%20PASSWORD%20RECOVERY";
+            }
+          },
+          {
+            label: "START AS A NEW BUSINESS",
+            cls: "btn-danger",
+            onClick: (_, close) => {
+              close();
+              openModal(
+                "Final Confirmation",
+                `<p>Are you absolutely sure? Your existing business profile, chats, transactions and local records will be permanently erased.</p>`,
+                [
+                  { label: "Cancel", cls: "btn-outline", onClick: (_, c) => c() },
+                  {
+                    label: "Yes, Erase & Start Fresh",
+                    cls: "btn-danger",
+                    onClick: async (_, c) => {
+                      state.data = defaultData();
+                      await persist();
+                      c();
+                      showAuthScreen();
+                      showToast("Local business data erased.");
+                    }
+                  }
+                ]
+              );
+            }
+          }
+        ]
+      );
+    };
+  };
+
   const showAuthScreen = () => {
     document.getElementById("app").classList.add("hidden");
     document.getElementById("pin-screen").classList.add("hidden");
-    document.getElementById("auth-screen").classList.remove("hidden");
+    const authScreen = document.getElementById("auth-screen");
+    authScreen.style.zIndex = "200";
+    authScreen.classList.remove("hidden");
+
     const hasBiz = !!state.data.businessProfile;
-    document.getElementById("register-form").classList.toggle("hidden", hasBiz);
-    document.getElementById("login-form").classList.toggle("hidden", !hasBiz);
+    const regForm = document.getElementById("register-form");
+    const loginForm = document.getElementById("login-form");
+    regForm.classList.toggle("hidden", hasBiz);
+    loginForm.classList.toggle("hidden", !hasBiz);
+    loginForm.style.display = hasBiz ? "flex" : "none";
+    regForm.style.display = hasBiz ? "none" : "flex";
     document.getElementById("auth-subtitle").textContent = hasBiz ? "Login to your business" : "Register your business";
+    bindForgotPasswordButton();
   };
 
   const showPinScreen = () => {
     document.getElementById("app").classList.add("hidden");
     document.getElementById("auth-screen").classList.add("hidden");
-    document.getElementById("pin-screen").classList.remove("hidden");
+    const pinScreen = document.getElementById("pin-screen");
+    pinScreen.style.zIndex = "200";
+    pinScreen.classList.remove("hidden");
+
     const hasPin = !!state.data.settings.pinHash;
     document.getElementById("pin-create-fields").classList.toggle("hidden", hasPin);
     document.getElementById("pin-verify-fields").classList.toggle("hidden", !hasPin);
@@ -2235,51 +2390,7 @@
     showPinScreen();
   };
 
-  document.getElementById("forgot-pass-btn").onclick = () => {
-    openModal(
-      "Forgot Password",
-      `<p style="font-size:0.9rem;line-height:1.5;">
-        Have you forgotten your password?<br><br>
-        You can start a new business registration, but doing so will permanently erase the business records currently stored on this device.<br><br>
-        If you need to recover access to your existing business and its records, contact Beone II Group at <strong>beoneiiigroup@gmail.com</strong> for password recovery assistance. Recovery may require a paid service.<br><br>
-        Starting afresh means your previous local business data will be erased.
-      </p>`,
-      [
-        {
-          label: "CONTACT SUPPORT",
-          cls: "btn-primary",
-          onClick: () => {
-            window.location.href = "mailto:beoneiiigroup@gmail.com?subject=KASUU%20APP%20PASSWORD%20RECOVERY";
-          }
-        },
-        {
-          label: "START AS A NEW BUSINESS",
-          cls: "btn-danger",
-          onClick: (_, close) => {
-            close();
-            openModal(
-              "Final Confirmation",
-              `<p>Are you absolutely sure? Your existing business profile, chats, transactions and local records will be permanently erased.</p>`,
-              [
-                { label: "Cancel", cls: "btn-outline", onClick: (_, c) => c() },
-                {
-                  label: "Yes, Erase & Start Fresh",
-                  cls: "btn-danger",
-                  onClick: async (_, c) => {
-                    state.data = defaultData();
-                    await persist();
-                    c();
-                    showAuthScreen();
-                    showToast("Local business data erased.");
-                  }
-                }
-              ]
-            );
-          }
-        }
-      ]
-    );
-  };
+  bindForgotPasswordButton();
 
   document.getElementById("pin-submit-btn").onclick = async () => {
     if (!state.data.settings.pinHash) {
@@ -2314,6 +2425,7 @@
       showPinScreen();
     }
   });
+
 // =========================================================================
   // 12. BOOTSTRAP
   // =========================================================================
