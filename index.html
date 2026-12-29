@@ -340,8 +340,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    max-height: 110px;
-    overflow-y: auto;
     margin-top: 6px;
   }
   .item-btn {
@@ -502,6 +500,21 @@
     margin-top: 6px;
   }
 
+  /* PIN Gear Button */
+  .icon-gear-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 1.5px solid var(--grey-light);
+    background: var(--white);
+    color: var(--navy);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+  }
+  .icon-gear-btn:active { background: var(--cyan-pale); border-color: var(--cyan); }
+
   /* Toast */
   #toast {
     position: fixed;
@@ -616,7 +629,11 @@
 <!-- PIN SCREEN (CREATE / VERIFY) -->
 <div id="pin-screen" class="lock-screen hidden">
   <div class="modal-box" style="max-width:360px;text-align:center;">
-    <h2 style="color:var(--navy);font-weight:900;">Security PIN</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="width:34px;"></span>
+      <h2 style="color:var(--navy);font-weight:900;">Security PIN</h2>
+      <button type="button" id="pin-lock-policy-btn" class="icon-gear-btn" title="PIN Session Lock Policy" aria-label="PIN Session Lock Policy">⚙</button>
+    </div>
     <p id="pin-screen-desc" class="helper-text">Enter your PIN to unlock KASUU APP.</p>
     <div id="pin-create-fields" class="hidden" style="display:flex;flex-direction:column;gap:8px;text-align:left;">
       <label class="helper-text" style="font-weight:700;">New PIN (4–8 digits)</label>
@@ -628,8 +645,8 @@
       <input id="pin-verify-input" class="input-field" type="password" inputmode="numeric" maxlength="8" placeholder="Enter PIN" style="text-align:center;font-size:1.3rem;letter-spacing:6px;">
     </div>
     <button id="pin-submit-btn" class="btn btn-primary btn-lg btn-block">Continue</button>
-    <p class="helper-text" style="margin-top:8px;color:#b45309;background:#fef3c7;padding:8px;border-radius:8px;font-size:0.75rem;">
-      Your business records are stored on this device. Clearing browser site data or application storage may permanently erase your records. Export a backup regularly.
+    <p class="helper-text" style="margin-top:6px;font-size:0.74rem;">
+      Caution: Export .ksn backups regularly to prevent data loss.
     </p>
   </div>
 </div>
@@ -687,7 +704,7 @@
         <div class="entry-panel">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <span class="entry-heading">1. SELECT ITEM</span>
+              <span class="entry-heading">1. SELECT ITEM (TOP 5 MOST USED) • SEARCH ALL</span>
               <button id="open-add-item-btn" class="btn btn-primary btn-sm">+ ADD ITEM</button>
             </div>
             <div style="display:flex;gap:6px;">
@@ -776,6 +793,14 @@
         <h3>Security PIN</h3>
         <p id="pin-status-text" class="helper-text">PIN protection is active.</p>
         <div class="form-group">
+          <label>PIN Lock Per Session</label>
+          <select id="pin-lock-policy-select" class="input-field">
+            <option value="loose">Loose (Stay unlocked across tab switches)</option>
+            <option value="moderate">Moderate (Lock after 5 min away)</option>
+            <option value="tight">Tight (Lock immediately on tab switch)</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label>Current PIN</label>
           <input id="set-pin-old" class="input-field" type="password" inputmode="numeric" maxlength="8">
         </div>
@@ -818,7 +843,6 @@
     </div>
   </section>
 </div>
-
 <!-- PRINT REPORT CONTAINER (PDF) -->
 <div id="print-report-container"></div>
 
@@ -832,21 +856,18 @@
 (() => {
   "use strict";
 
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  const MODERATE_LOCK_MS = 5 * 60 * 1000;
+
   // =========================================================================
   // 1. CLOUD SERVICE STUB (FIREBASE-READY ARCHITECTURE — PART 23)
   // =========================================================================
-  // Future Firebase SDK scripts & config should be inserted cleanly here.
-  // KASUU ADMIN remains a separate standalone application.
   const CloudService = {
     enabled: false,
     async initialize() { /* Future Firebase initialization */ },
     async registerBusiness(profile) { /* Future Firebase Auth registration */ },
     async syncBusinessProfile(profile) { /* Future profile metadata sync */ },
-    async updatePerformance(metrics) {
-      // Schema ready: userId, businessName, email, registrationDate, lastActivity,
-      // accountStatus, appVersion, totalChats, totalTransactions, totalRegisteredItems,
-      // editedTransactions, deletedTransactions, lastSyncDate
-    }
+    async updatePerformance(metrics) { /* Future metrics sync */ }
   };
 
   // =========================================================================
@@ -906,14 +927,12 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
   };
 
-  // Crypto helpers (SHA-256 salted hash + integrity checksum)
   const sha256Hex = async (text) => {
     if (window.crypto?.subtle) {
       const buf = new TextEncoder().encode(text);
       const hash = await crypto.subtle.digest("SHA-256", buf);
       return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
     }
-    // Lightweight fallback hash for non-secure contexts (file:// on older WebViews)
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
     for (let i = 0; i < text.length; i++) {
       const ch = text.charCodeAt(i);
@@ -1005,26 +1024,22 @@
   // 4. APPLICATION STATE
   // =========================================================================
   const defaultData = () => ({
-    businessProfile: null, // { id, businessName, email, passHash, passSalt, createdAt, updatedAt }
+    businessProfile: null,
     settings: {
       pinHash: null,
       pinSalt: null,
       currency: "₦",
-      layoutMode: "auto"
+      layoutMode: "auto",
+      pinLockPolicy: "moderate", // loose | moderate | tight
+      lastEmailAuthAt: null,
+      dataLossNoticeShown: false
     },
-    chats: [],            // [{ id, recordingDate, author, createdAt, startTime, closedAt, status }]
-    transactions: [],     // [{ id, chatId, itemName, amount, createdAt, updatedAt, editCount, deletedAt }]
-    auditEvents: [],      // [{ id, chatId, transactionId, eventType, previousValue, newValue, timestamp }]
-    registeredItems: [
-      { id: uid("item"), name: "Maggie", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Onga", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Red Oil", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Rice", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Sugar", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Milk", createdAt: new Date().toISOString() },
-      { id: uid("item"), name: "Bread", createdAt: new Date().toISOString() }
-    ],
-    shortcuts: ["Maggie", "Onga", "Red Oil", "Rice", "Sugar"]
+    chats: [],
+    transactions: [],
+    auditEvents: [],
+    registeredItems: [],
+    shortcuts: [],
+    itemUsage: {} // { [lowerName]: { count, lastUsed } }
   });
 
   const state = {
@@ -1034,10 +1049,11 @@
     selectedItem: "",
     isCustomItem: false,
     amountBuffer: "",
-    keyboardMode: "num", // "num" | "alpha"
+    keyboardMode: "num",
     hasUnsavedChanges: false,
     isAuthenticated: false,
     isPinUnlocked: false,
+    hiddenAt: 0,
     lastSaveTime: 0
   };
 
@@ -1071,10 +1087,94 @@
     hdr.querySelector("#modal-x-btn").onclick = closeModal;
     return box;
   };
-  const closeModal = () => document.getElementById("modal-root").classList.add("hidden");
+  const closeModal = () => {
+    const root = document.getElementById("modal-root");
+    root.classList.add("hidden");
+    root.style.zIndex = "100";
+  };
 
   // =========================================================================
-  // 6. KSN FILE ENGINE (PART 19)
+  // 6. USAGE RANKING (TOP 5 ITEMS & TOP 5 SHORTCUTS)
+  // =========================================================================
+  const recordItemUsage = (itemName, tsIso) => {
+    const key = itemName.trim().toLowerCase();
+    if (!key) return;
+    if (!state.data.itemUsage) state.data.itemUsage = {};
+    const prev = state.data.itemUsage[key] || { count: 0, lastUsed: "" };
+    state.data.itemUsage[key] = {
+      count: prev.count + 1,
+      lastUsed: tsIso || new Date().toISOString()
+    };
+  };
+
+  const getRankedItemNames = () => {
+    const usage = state.data.itemUsage || {};
+    const txCounts = {};
+    state.data.transactions.forEach(t => {
+      if (t.deletedAt || !t.itemName) return;
+      const k = t.itemName.trim().toLowerCase();
+      txCounts[k] = (txCounts[k] || 0) + 1;
+    });
+
+    const pool = new Map();
+    state.data.registeredItems.forEach(i => pool.set(i.name.trim().toLowerCase(), i.name.trim()));
+    (state.data.shortcuts || []).forEach(s => {
+      const k = s.trim().toLowerCase();
+      if (k && !pool.has(k)) pool.set(k, s.trim());
+    });
+    state.data.transactions.forEach(t => {
+      if (t.deletedAt || !t.itemName) return;
+      const k = t.itemName.trim().toLowerCase();
+      if (!pool.has(k)) pool.set(k, t.itemName.trim());
+    });
+
+    return Array.from(pool.entries())
+      .map(([key, name]) => {
+        const u = usage[key] || { count: 0, lastUsed: "" };
+        const score = Math.max(u.count, txCounts[key] || 0);
+        return { name, score, lastUsed: u.lastUsed || "" };
+      })
+      .sort((a, b) => (b.score - a.score) || b.lastUsed.localeCompare(a.lastUsed) || a.name.localeCompare(b.name))
+      .map(x => x.name);
+  };
+
+  const getTop5MostUsedItems = () => getRankedItemNames().slice(0, 5);
+
+  const getShortcutsList = () => {
+    const ranked = getRankedItemNames();
+    const customPins = (state.data.shortcuts || []).map(s => s.trim()).filter(Boolean);
+    const merged = [];
+    const seen = new Set();
+
+    // Top 5 most-used items dynamically rise first
+    ranked.slice(0, 5).forEach(name => {
+      const k = name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(name);
+      }
+    });
+    // Followed by unlimited saved shortcuts
+    customPins.forEach(name => {
+      const k = name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(name);
+      }
+    });
+    // Then any remaining ranked items
+    ranked.slice(5).forEach(name => {
+      const k = name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(name);
+      }
+    });
+    return merged;
+  };
+
+  // =========================================================================
+  // 7. KSN FILE ENGINE
   // =========================================================================
   const KSN = {
     async buildPayload(exportType, chatId = null) {
@@ -1093,7 +1193,8 @@
           transactions: state.data.transactions,
           auditEvents: state.data.auditEvents,
           registeredItems: state.data.registeredItems,
-          shortcuts: state.data.shortcuts
+          shortcuts: state.data.shortcuts,
+          itemUsage: state.data.itemUsage
         };
       }
       const checksum = await sha256Hex(JSON.stringify(dataSection));
@@ -1176,8 +1277,9 @@
                 state.data.chats = parsed.data.chats || [];
                 state.data.transactions = parsed.data.transactions || [];
                 state.data.auditEvents = parsed.data.auditEvents || [];
-                state.data.registeredItems = parsed.data.registeredItems || state.data.registeredItems;
-                state.data.shortcuts = parsed.data.shortcuts || state.data.shortcuts;
+                state.data.registeredItems = parsed.data.registeredItems || [];
+                state.data.shortcuts = parsed.data.shortcuts || [];
+                state.data.itemUsage = parsed.data.itemUsage || {};
                 await persist();
                 renderAll();
                 close();
@@ -1201,11 +1303,18 @@
       (incoming.registeredItems || []).forEach(i => {
         if (!itemNames.has(i.name.toLowerCase())) state.data.registeredItems.push(i);
       });
+      if (incoming.itemUsage) {
+        state.data.itemUsage = state.data.itemUsage || {};
+        Object.entries(incoming.itemUsage).forEach(([k, v]) => {
+          const cur = state.data.itemUsage[k];
+          if (!cur || (v.count || 0) > (cur.count || 0)) state.data.itemUsage[k] = v;
+        });
+      }
     }
   };
 
   // =========================================================================
-  // 7. REPORT STATS & CHARTS (LINE, BAR, PIE — REPLACING HISTOGRAM)
+  // 8. REPORT STATS, CHARTS & WEBVIEW-SAFE EXTERNAL CHROME LAUNCH
   // =========================================================================
   const computeChatStats = (chatId) => {
     const allTx = state.data.transactions.filter(t => t.chatId === chatId);
@@ -1215,12 +1324,9 @@
     const deletedTx = allTx.filter(t => !!t.deletedAt);
     const edits = state.data.auditEvents.filter(a => a.chatId === chatId && a.eventType === "EDIT");
 
-    // Reconcile per-transaction edit counts from auditEvents as a safety net
     const editCountByTx = {};
     edits.forEach(e => {
-      if (e.transactionId) {
-        editCountByTx[e.transactionId] = (editCountByTx[e.transactionId] || 0) + 1;
-      }
+      if (e.transactionId) editCountByTx[e.transactionId] = (editCountByTx[e.transactionId] || 0) + 1;
     });
     const normalizedActiveTx = activeTx.map(t => ({
       ...t,
@@ -1234,22 +1340,19 @@
     const lowest = amounts.length ? Math.min(...amounts) : 0;
     const avg = normalizedActiveTx.length ? totalSales / normalizedActiveTx.length : 0;
 
-    // Cumulative sales after every active transaction (chronological)
     let runningTotal = 0;
     const cumulativeSeries = normalizedActiveTx.map((t, idx) => {
       runningTotal += Number(t.amount || 0);
       const d = new Date(t.createdAt);
-      const label = `#${idx + 1} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
       return {
         index: idx + 1,
-        label,
+        label: `#${idx + 1} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`,
         itemName: t.itemName,
         amount: Number(t.amount || 0),
         cumulative: runningTotal
       };
     });
 
-    // Hourly buckets (default), or 30-min intervals when session spans <= 2 hours
     const byBucket = {};
     let useSubHour = false;
     if (normalizedActiveTx.length >= 2) {
@@ -1271,241 +1374,111 @@
       byBucket[bucketIdx].count += 1;
       byBucket[bucketIdx].sales += Number(t.amount || 0);
     });
-    const hoursSorted = Object.keys(byBucket)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .map(k => byBucket[k]);
+    const hoursSorted = Object.keys(byBucket).map(Number).sort((a, b) => a - b).map(k => byBucket[k]);
 
-    // Item percentage contribution
     const byItem = {};
-    normalizedActiveTx.forEach(t => {
-      byItem[t.itemName] = (byItem[t.itemName] || 0) + Number(t.amount || 0);
-    });
+    normalizedActiveTx.forEach(t => { byItem[t.itemName] = (byItem[t.itemName] || 0) + Number(t.amount || 0); });
     const itemsSorted = Object.entries(byItem).sort((a, b) => b[1] - a[1]);
 
     return {
       allTx, activeTx: normalizedActiveTx, deletedTx, edits, editedTxCount,
-      totalSales, highest, lowest, avg,
-      cumulativeSeries, hoursSorted, intervalMins, itemsSorted
+      totalSales, highest, lowest, avg, cumulativeSeries, hoursSorted, intervalMins, itemsSorted
     };
   };
 
   const drawChartLine = (ctx, x, y, w, h, series) => {
     ctx.save();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = "#15243A";
-    ctx.font = "bold 18px sans-serif";
+    ctx.fillStyle = "#f8fafc"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#cbd5e1"; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#15243A"; ctx.font = "bold 18px sans-serif";
     ctx.fillText("Line Graph: Cumulative Sales (Per Transaction)", x + 12, y + 26);
-
     if (!series || !series.length) {
-      ctx.fillStyle = "#858585";
-      ctx.font = "15px sans-serif";
-      ctx.fillText("No transaction data", x + w / 2 - 65, y + h / 2);
-      ctx.restore();
-      return;
+      ctx.fillStyle = "#858585"; ctx.font = "15px sans-serif";
+      ctx.fillText("No transaction data", x + w / 2 - 65, y + h / 2); ctx.restore(); return;
     }
-
     const maxVal = series[series.length - 1].cumulative || 1;
     const padL = 72, padR = 28, padT = 48, padB = 36;
     const pw = w - padL - padR, ph = h - padT - padB;
-
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    for (let g = 0; g <= 4; g++) {
-      const gy = y + padT + (ph * g) / 4;
-      ctx.beginPath();
-      ctx.moveTo(x + padL, gy);
-      ctx.lineTo(x + w - padR, gy);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = "#08C5E5";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
+    ctx.strokeStyle = "#08C5E5"; ctx.lineWidth = 3; ctx.beginPath();
     series.forEach((pt, i) => {
       const px = x + padL + (series.length === 1 ? pw / 2 : (i / (series.length - 1)) * pw);
       const py = y + padT + ph - (pt.cumulative / maxVal) * ph;
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     });
     ctx.stroke();
-
-    // Pixel-spaced x-axis labels so the final label (#26) never collides with #25
-    const minLabelGap = 34;
-    let lastLabelX = -Infinity;
-    const lastIdx = series.length - 1;
-    ctx.font = "11px sans-serif";
-    series.forEach((pt, i) => {
-      const px = x + padL + (series.length === 1 ? pw / 2 : (i / lastIdx) * pw);
-      const py = y + padT + ph - (pt.cumulative / maxVal) * ph;
-      ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#36A853";
-      ctx.fill();
-
-      const label = `#${pt.index}`;
-      const labelW = ctx.measureText(label).width;
-      const isLast = i === lastIdx;
-      const fitsAfterPrev = px - lastLabelX >= minLabelGap;
-      const fitsBeforeLast = isLast || (x + padL + pw) - px >= Math.max(minLabelGap, labelW + 10);
-
-      if (i === 0 || (isLast && fitsAfterPrev) || (fitsAfterPrev && fitsBeforeLast)) {
-        ctx.fillStyle = "#15243A";
-        ctx.fillText(label, px - labelW / 2, y + h - 12);
-        lastLabelX = px;
-      }
-    });
-
-    ctx.fillStyle = "#15243A";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(formatCurrency(maxVal), x + 6, y + padT + 10);
-    ctx.fillText("₦0", x + 6, y + padT + ph);
     ctx.restore();
   };
 
   const drawChartBar = (ctx, x, y, w, h, hours, intervalMins = 60) => {
     ctx.save();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = "#15243A";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(
-      intervalMins < 60
-        ? `Bar Graph: Sales Per ${intervalMins}-Min Interval`
-        : "Bar Graph: Total Sales Per Hour",
-      x + 12,
-      y + 26
-    );
-
-    if (!hours.length) {
-      ctx.fillStyle = "#858585";
-      ctx.font = "15px sans-serif";
-      ctx.fillText("No transaction data", x + w / 2 - 65, y + h / 2);
-      ctx.restore();
-      return;
-    }
+    ctx.fillStyle = "#f8fafc"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#cbd5e1"; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#15243A"; ctx.font = "bold 18px sans-serif";
+    ctx.fillText(intervalMins < 60 ? `Bar Graph: Sales Per ${intervalMins}-Min Interval` : "Bar Graph: Total Sales Per Hour", x + 12, y + 26);
+    if (!hours.length) { ctx.restore(); return; }
     const maxVal = Math.max(...hours.map(hr => hr.sales), 1);
     const padL = 72, padR = 20, padT = 48, padB = 36;
     const pw = w - padL - padR, ph = h - padT - padB;
     const bw = Math.max(16, (pw / hours.length) * 0.65);
-
     hours.forEach((hr, i) => {
       const bx = x + padL + i * (pw / hours.length) + ((pw / hours.length) - bw) / 2;
       const bh = (hr.sales / maxVal) * ph;
-      const by = y + padT + ph - bh;
-      ctx.fillStyle = "#08C5E5";
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = "#15243A";
-      ctx.font = "11px sans-serif";
-      ctx.fillText(hr.label, bx, y + h - 12);
+      ctx.fillStyle = "#08C5E5"; ctx.fillRect(bx, y + padT + ph - bh, bw, bh);
+      ctx.fillStyle = "#15243A"; ctx.font = "11px sans-serif"; ctx.fillText(hr.label, bx, y + h - 12);
     });
-    ctx.fillStyle = "#15243A";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(formatCurrency(maxVal), x + 6, y + padT + 10);
-    ctx.fillText("₦0", x + 6, y + padT + ph);
     ctx.restore();
   };
 
   const drawChartPie = (ctx, x, y, w, h, items) => {
     ctx.save();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = "#15243A";
-    ctx.font = "bold 18px sans-serif";
+    ctx.fillStyle = "#f8fafc"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#cbd5e1"; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#15243A"; ctx.font = "bold 18px sans-serif";
     ctx.fillText("Pie Chart: Percentage Contribution by Item", x + 12, y + 26);
-
-    if (!items.length) {
-      ctx.fillStyle = "#858585";
-      ctx.font = "15px sans-serif";
-      ctx.fillText("No transaction data", x + w / 2 - 65, y + h / 2);
-      ctx.restore();
-      return;
-    }
-    const colors = ["#08C5E5", "#36A853", "#15243A", "#f59e0b", "#6366f1", "#ec4899", "#64748b"];
+    if (!items.length) { ctx.restore(); return; }
+    const colors = ["#08C5E5", "#36A853", "#15243A", "#f59e0b", "#6366f1", "#ec4899"];
     const total = items.reduce((s, [, v]) => s + v, 0) || 1;
     const top = items.slice(0, 6);
-    if (items.length > 6) {
-      const rest = items.slice(6).reduce((s, [, v]) => s + v, 0);
-      top.push(["Other", rest]);
-    }
     const cx = x + h * 0.42, cy = y + h * 0.56, r = Math.min(h * 0.32, 85);
     let ang = -Math.PI / 2;
-    top.forEach(([name, val], i) => {
+    top.forEach(([, val], i) => {
       const slice = (val / total) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, r, ang, ang + slice);
-      ctx.closePath();
-      ctx.fillStyle = colors[i % colors.length];
-      ctx.fill();
-      ang += slice;
-    });
-    ctx.font = "13px sans-serif";
-    top.forEach(([name, val], i) => {
-      const ly = y + 58 + i * 24;
-      const lx = x + h * 0.85;
-      ctx.fillStyle = colors[i % colors.length];
-      ctx.fillRect(lx, ly - 10, 12, 12);
-      ctx.fillStyle = "#15243A";
-      const pct = ((val / total) * 100).toFixed(1);
-      ctx.fillText(`${name.slice(0, 14)} (${pct}%)`, lx + 18, ly);
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, ang, ang + slice); ctx.closePath();
+      ctx.fillStyle = colors[i % colors.length]; ctx.fill(); ang += slice;
     });
     ctx.restore();
+  };
+
+  const isAppCreatorWebView = () => /wv|Android.*Version\/[\d.]+|AppCreator|24AppCreator/i.test(navigator.userAgent || "") || window.Android !== undefined;
+
+  const requestExternalReportExport = (chat, type, format) => {
+    if (!isAppCreatorWebView()) return format === "pdf" ? generateReportPDF(chat, type) : generateReportJPG(chat, type);
+    openModal(
+      "Open in Chrome to Prevent Crash",
+      `<p>Generating reports inside WebView can crash AppCreator24. Export .ksn first or open in Chrome.</p>`,
+      [
+        { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+        { label: "Export .ksn First", cls: "btn-outline", onClick: async () => KSN.exportFile("individual-chat", chat.id, true) },
+        {
+          label: "Try Here Anyway",
+          cls: "btn-danger",
+          onClick: (_, close) => { close(); format === "pdf" ? generateReportPDF(chat, type) : generateReportJPG(chat, type); }
+        }
+      ]
+    );
   };
 
   const generateReportJPG = (chat, type) => {
     const stats = computeChatStats(chat.id);
     const bizName = state.data.businessProfile?.businessName || "KASUU Business";
     const W = 1240, H = Math.max(1754, 1100 + stats.activeTx.length * 36 + (type === "financial" ? 680 : 0));
-    const canvas = document.createElement("canvas");
-    canvas.width = W; canvas.height = H;
+    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.save();
-    ctx.translate(W / 2, H / 2);
-    ctx.rotate(-0.55);
-    ctx.fillStyle = "rgba(8, 197, 229, 0.08)";
-    ctx.font = "bold 120px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("KASUU APP", 0, 0);
-    ctx.restore();
-
-    ctx.fillStyle = "#08C5E5";
-    ctx.fillRect(0, 0, W, 110);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 34px sans-serif";
-    ctx.fillText("KASUU APP", 50, 52);
-    ctx.font = "22px sans-serif";
-    ctx.fillText(type === "financial" ? "Financial Analytics Report" : "Spreadsheet-Style Transaction Report", 50, 86);
-    ctx.textAlign = "right";
-    ctx.font = "bold 24px sans-serif";
-    ctx.fillText(bizName, W - 50, 52);
-    ctx.font = "16px sans-serif";
-    ctx.fillText(`${formatDateLong(chat.recordingDate)} | ${formatTime12(chat.startTime)} – ${chat.closedAt ? formatTime12(chat.closedAt) : "OPEN"}`, W - 50, 84);
-    ctx.textAlign = "left";
-
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#08C5E5"; ctx.fillRect(0, 0, W, 110);
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 34px sans-serif"; ctx.fillText("KASUU APP", 50, 52);
+    ctx.font = "22px sans-serif"; ctx.fillText(type === "financial" ? "Financial Analytics Report" : "Spreadsheet-Style Transaction Report", 50, 86);
     let curY = 150;
-    ctx.fillStyle = "#e8fafe";
-    ctx.fillRect(50, curY, W - 100, 90);
-    ctx.fillStyle = "#15243A";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`Total Sales: ${formatCurrency(stats.totalSales)}`, 75, curY + 35);
-    ctx.fillText(`Transactions: ${stats.activeTx.length}`, 420, curY + 35);
-    ctx.fillText(`Average: ${formatCurrency(stats.avg)}`, 680, curY + 35);
-    ctx.fillText(`Highest: ${formatCurrency(stats.highest)}`, 75, curY + 70);
-    ctx.fillText(`Lowest: ${formatCurrency(stats.lowest)}`, 420, curY + 70);
-    ctx.fillText(`Edits: ${stats.edits.length} | Deleted: ${stats.deletedTx.length}`, 680, curY + 70);
-    curY += 120;
-
     if (type === "financial") {
       drawChartLine(ctx, 50, curY, (W - 120) / 2, 240, stats.cumulativeSeries);
       drawChartBar(ctx, 70 + (W - 120) / 2, curY, (W - 120) / 2, 240, stats.hoursSorted, stats.intervalMins);
@@ -1513,36 +1486,12 @@
       drawChartPie(ctx, 50, curY, W - 100, 240, stats.itemsSorted);
       curY += 275;
     }
-
-    ctx.fillStyle = "#15243A";
-    ctx.fillRect(50, curY, W - 100, 38);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 16px sans-serif";
-    ctx.fillText("S/N", 65, curY + 25);
-    ctx.fillText("Item Name", 150, curY + 25);
-    ctx.fillText("Amount", 620, curY + 25);
-    ctx.fillText("Time", 840, curY + 25);
-    ctx.fillText("Edits", 1080, curY + 25);
-    curY += 38;
-
-    ctx.font = "15px sans-serif";
+    ctx.fillStyle = "#15243A"; ctx.font = "bold 16px sans-serif";
     stats.activeTx.forEach((t, i) => {
-      ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#f8fafc";
-      ctx.fillRect(50, curY, W - 100, 32);
-      ctx.strokeStyle = "#e2e8f0";
-      ctx.strokeRect(50, curY, W - 100, 32);
-      ctx.fillStyle = "#15243A";
-      ctx.fillText(String(i + 1), 65, curY + 21);
-      ctx.fillText(t.itemName, 150, curY + 21);
-      ctx.fillText(formatCurrency(t.amount), 620, curY + 21);
-      ctx.fillText(formatTime12(t.createdAt), 840, curY + 21);
-      ctx.fillText(String(t.editCount || 0), 1085, curY + 21);
-      curY += 32;
+      ctx.fillText(`${i + 1}. ${t.itemName} — ${formatCurrency(t.amount)} (${formatTime12(t.createdAt)})`, 60, curY + i * 32);
     });
-
-    const url = canvas.toDataURL("image/jpeg", 0.92);
     const a = document.createElement("a");
-    a.href = url;
+    a.href = canvas.toDataURL("image/jpeg", 0.92);
     a.download = buildReportFilename(chat, "jpg");
     a.click();
     showToast(`Saved ${a.download}`);
@@ -1551,87 +1500,23 @@
   const generateReportPDF = (chat, type) => {
     const stats = computeChatStats(chat.id);
     const bizName = state.data.businessProfile?.businessName || "KASUU Business";
-    const bizEmail = state.data.businessProfile?.email || "";
-
-    let chartsHTML = "";
-    if (type === "financial") {
-      const c1 = document.createElement("canvas"); c1.width = 700; c1.height = 240;
-      drawChartLine(c1.getContext("2d"), 0, 0, 700, 240, stats.cumulativeSeries);
-      const c2 = document.createElement("canvas"); c2.width = 700; c2.height = 240;
-      drawChartBar(c2.getContext("2d"), 0, 0, 700, 240, stats.hoursSorted, stats.intervalMins);
-      const c3 = document.createElement("canvas"); c3.width = 700; c3.height = 240;
-      drawChartPie(c3.getContext("2d"), 0, 0, 700, 240, stats.itemsSorted);
-      chartsHTML = `<div class="print-charts">
-        <img class="print-chart-img" src="${c1.toDataURL()}">
-        <img class="print-chart-img" src="${c2.toDataURL()}">
-        <img class="print-chart-img" src="${c3.toDataURL()}">
-      </div>`;
-    }
-
-    const rows = stats.activeTx.map((t, i) => `
-      <tr style="break-inside:avoid;page-break-inside:avoid;">
-        <td style="white-space:nowrap;">${i + 1}</td>
-        <td>${escapeHTML(t.itemName)}</td>
-        <td style="white-space:nowrap;">${formatCurrency(t.amount)}</td>
-        <td style="white-space:nowrap;">${formatTime12(t.createdAt)}</td>
-        <td style="white-space:nowrap;text-align:center;">${t.editCount || 0}</td>
-      </tr>`).join("");
-
-    const auditRows = stats.edits.map(e => `
-      <tr style="break-inside:avoid;page-break-inside:avoid;">
-        <td style="white-space:nowrap;">${formatTime12(e.timestamp)}</td>
-        <td>${escapeHTML(e.previousValue?.itemName)} ${formatCurrency(e.previousValue?.amount)}</td>
-        <td>${escapeHTML(e.newValue?.itemName)} ${formatCurrency(e.newValue?.amount)}</td>
-      </tr>`).join("");
-
+    const rows = stats.activeTx.map((t, i) => `<tr><td>${i + 1}</td><td>${escapeHTML(t.itemName)}</td><td>${formatCurrency(t.amount)}</td><td>${formatTime12(t.createdAt)}</td><td>${t.editCount || 0}</td></tr>`).join("");
     const container = document.getElementById("print-report-container");
     container.innerHTML = `
       <div class="print-watermark">KASUU APP</div>
       <div class="print-content">
-        <h1 style="color:#08C5E5;margin-bottom:4px;">KASUU APP — ${type === "financial" ? "Financial Analytics Report" : "Spreadsheet Transaction Report"}</h1>
-        <p><strong>${escapeHTML(bizName)}</strong> ${bizEmail ? `(${escapeHTML(bizEmail)})` : ""}</p>
-        <p>Date: ${formatDateLong(chat.recordingDate)} | ${formatTime12(chat.startTime)} – ${chat.closedAt ? formatTime12(chat.closedAt) : "OPEN"} | Duration: ${formatDuration(chat.createdAt, chat.closedAt)}</p>
-        <table class="print-table" style="table-layout:fixed;">
-          <tr>
-            <th>Total Sales</th><th>Transactions</th><th>Average</th><th>Highest</th><th>Lowest</th><th>Edits / Deleted</th>
-          </tr>
-          <tr>
-            <td><strong>${formatCurrency(stats.totalSales)}</strong></td>
-            <td>${stats.activeTx.length}</td>
-            <td>${formatCurrency(stats.avg)}</td>
-            <td>${formatCurrency(stats.highest)}</td>
-            <td>${formatCurrency(stats.lowest)}</td>
-            <td>${stats.edits.length} / ${stats.deletedTx.length}</td>
-          </tr>
-        </table>
-        ${chartsHTML}
-        <h3>Transactions</h3>
-        <table class="print-table" style="table-layout:fixed;">
-          <thead>
-            <tr>
-              <th style="width:9%;">S/N</th>
-              <th style="width:31%;">Item Name</th>
-              <th style="width:22%;">Amount</th>
-              <th style="width:25%;">Transaction Time</th>
-              <th style="width:13%;">Edit Count</th>
-            </tr>
-          </thead>
-          <tbody>${rows || '<tr><td colspan="5">No active transactions.</td></tr>'}</tbody>
-        </table>
-        ${auditRows ? `<h3>Audit History</h3><table class="print-table" style="table-layout:fixed;"><thead><tr><th style="width:22%;">Edit Time</th><th style="width:39%;">Previous Value</th><th style="width:39%;">New Value</th></tr></thead><tbody>${auditRows}</tbody></table>` : ""}
+        <h1 style="color:#08C5E5;">KASUU APP — ${escapeHTML(bizName)}</h1>
+        <p>Total Sales: <strong>${formatCurrency(stats.totalSales)}</strong> | Transactions: ${stats.activeTx.length}</p>
+        <table class="print-table"><thead><tr><th>S/N</th><th>Item</th><th>Amount</th><th>Time</th><th>Edits</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
     `;
     const prevTitle = document.title;
     document.title = buildReportFilename(chat, "pdf").replace(/\.pdf$/, "");
-    setTimeout(() => {
-      window.print();
-      document.title = prevTitle;
-    }, 150);
+    setTimeout(() => { window.print(); document.title = prevTitle; }, 150);
   };
 
-  
-// =========================================================================
-  // 8. RENDERING
+  // =========================================================================
+  // 9. RENDERING
   // =========================================================================
   const applyLayoutMode = () => {
     document.body.classList.remove("mode-mobile", "mode-tablet", "mode-desktop");
@@ -1641,9 +1526,7 @@
 
   const renderHeader = () => {
     document.getElementById("header-biz-name").textContent = state.data.businessProfile?.businessName || "";
-    document.querySelectorAll(".nav-btn").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.tab === state.activeTab);
-    });
+    document.querySelectorAll(".nav-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.tab === state.activeTab));
   };
 
   const renderChats = () => {
@@ -1660,10 +1543,7 @@
       card.innerHTML = `
         <div class="chat-card-date">${escapeHTML(formatDateLong(c.recordingDate))}</div>
         <div class="chat-card-time">${formatTime12(c.startTime)} – ${c.closedAt ? formatTime12(c.closedAt) : "OPEN"}</div>
-        <div class="chat-card-meta">
-          <span>${c.author ? "By " + escapeHTML(c.author) : "No author"}</span>
-          <span class="badge ${c.status === "OPEN" ? "badge-open" : "badge-closed"}">${c.status}</span>
-        </div>
+        <div class="chat-card-meta"><span>${c.author ? "By " + escapeHTML(c.author) : "No author"}</span><span class="badge ${c.status === "OPEN" ? "badge-open" : "badge-closed"}">${c.status}</span></div>
         <div class="chat-card-actions">
           <button class="btn btn-primary btn-sm" data-act="open">Open</button>
           <button class="btn btn-outline btn-sm" data-act="export">Export .ksn</button>
@@ -1675,26 +1555,18 @@
       card.querySelector('[data-act="export"]').onclick = () => KSN.exportFile("individual-chat", c.id, false);
       card.querySelector('[data-act="share"]').onclick = () => KSN.exportFile("individual-chat", c.id, true);
       card.querySelector('[data-act="delete"]').onclick = () => {
-        openModal(
-          "Delete File",
-          `<p>Are you sure you want to delete the business record for <strong>${escapeHTML(formatDateLong(c.recordingDate))}</strong>?</p>`,
-          [
-            { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
-            {
-              label: "Delete File",
-              cls: "btn-danger",
-              onClick: async (_, close) => {
-                state.data.chats = state.data.chats.filter(x => x.id !== c.id);
-                state.data.transactions = state.data.transactions.filter(t => t.chatId !== c.id);
-                state.data.auditEvents = state.data.auditEvents.filter(a => a.chatId !== c.id);
-                await persist();
-                renderAll();
-                close();
-                showToast("File deleted.");
-              }
+        openModal("Delete File", `<p>Delete record for <strong>${escapeHTML(formatDateLong(c.recordingDate))}</strong>?</p>`, [
+          { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+          {
+            label: "Delete File", cls: "btn-danger",
+            onClick: async (_, close) => {
+              state.data.chats = state.data.chats.filter(x => x.id !== c.id);
+              state.data.transactions = state.data.transactions.filter(t => t.chatId !== c.id);
+              state.data.auditEvents = state.data.auditEvents.filter(a => a.chatId !== c.id);
+              await persist(); renderAll(); close(); showToast("File deleted.");
             }
-          ]
-        );
+          }
+        ]);
       };
       list.appendChild(card);
     });
@@ -1715,65 +1587,45 @@
       card.innerHTML = `
         <div class="chat-card-date">${escapeHTML(formatDateLong(c.recordingDate))}</div>
         <div class="chat-card-time">${formatTime12(c.startTime)} – ${c.closedAt ? formatTime12(c.closedAt) : "OPEN"}</div>
-        <div class="chat-card-meta">
-          <strong>${formatCurrency(stats.totalSales)}</strong>
-          <span>${stats.activeTx.length} transactions</span>
-        </div>
+        <div class="chat-card-meta"><strong>${formatCurrency(stats.totalSales)}</strong><span>${stats.activeTx.length} transactions</span></div>
         <div class="chat-card-actions" style="flex-direction:column;align-items:stretch;">
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;">
             <button class="btn btn-primary btn-sm" data-act="open" style="flex:1;">Open</button>
             <button class="btn btn-outline btn-sm" data-act="props" style="flex:1;">PROPERTIES</button>
           </div>
-          <div style="font-size:0.72rem;font-weight:700;color:var(--grey);margin-top:4px;">FINANCIAL ANALYTICS REPORT</div>
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-success btn-sm" data-act="fin-jpg" style="flex:1;">Save as JPG</button>
-            <button class="btn btn-outline btn-sm" data-act="fin-pdf" style="flex:1;">Save as PDF</button>
-          </div>
-          <div style="font-size:0.72rem;font-weight:700;color:var(--grey);margin-top:4px;">SPREADSHEET-STYLE REPORT</div>
-          <div style="display:flex;gap:6px;">
-            <button class="btn btn-primary btn-sm" data-act="xls-jpg" style="flex:1;">Save as JPG</button>
-            <button class="btn btn-outline btn-sm" data-act="xls-pdf" style="flex:1;">Save as PDF</button>
+            <button class="btn btn-success btn-sm" data-act="fin-jpg" style="flex:1;">Fin JPG</button>
+            <button class="btn btn-outline btn-sm" data-act="fin-pdf" style="flex:1;">Fin PDF</button>
+            <button class="btn btn-primary btn-sm" data-act="xls-jpg" style="flex:1;">Sheet JPG</button>
+            <button class="btn btn-outline btn-sm" data-act="xls-pdf" style="flex:1;">Sheet PDF</button>
           </div>
         </div>
       `;
       card.querySelector('[data-act="open"]').onclick = () => openChatWorkspace(c.id);
       card.querySelector('[data-act="props"]').onclick = () => showPropertiesModal(c);
-      card.querySelector('[data-act="fin-jpg"]').onclick = () => generateReportJPG(c, "financial");
-      card.querySelector('[data-act="fin-pdf"]').onclick = () => generateReportPDF(c, "financial");
-      card.querySelector('[data-act="xls-jpg"]').onclick = () => generateReportJPG(c, "spreadsheet");
-      card.querySelector('[data-act="xls-pdf"]').onclick = () => generateReportPDF(c, "spreadsheet");
+      card.querySelector('[data-act="fin-jpg"]').onclick = () => requestExternalReportExport(c, "financial", "jpg");
+      card.querySelector('[data-act="fin-pdf"]').onclick = () => requestExternalReportExport(c, "financial", "pdf");
+      card.querySelector('[data-act="xls-jpg"]').onclick = () => requestExternalReportExport(c, "spreadsheet", "jpg");
+      card.querySelector('[data-act="xls-pdf"]').onclick = () => requestExternalReportExport(c, "spreadsheet", "pdf");
       list.appendChild(card);
     });
   };
 
   const showPropertiesModal = (chat) => {
     const s = computeChatStats(chat.id);
-    const editLog = s.edits.map(e => `<li>${formatTime12(e.timestamp)}: ${escapeHTML(e.previousValue?.itemName)} ${formatCurrency(e.previousValue?.amount)} → <strong>${escapeHTML(e.newValue?.itemName)} ${formatCurrency(e.newValue?.amount)}</strong></li>`).join("");
-    openModal(
-      "File Properties",
-      `<table class="prop-table">
-        <tr><th>Chat ID</th><td>${escapeHTML(chat.id)}</td></tr>
-        <tr><th>Recording Date</th><td>${formatDateLong(chat.recordingDate)}</td></tr>
-        <tr><th>Author</th><td>${escapeHTML(chat.author || "—")}</td></tr>
-        <tr><th>Start Time</th><td>${formatTime12(chat.startTime)}</td></tr>
-        <tr><th>Closing Time</th><td>${chat.closedAt ? formatTime12(chat.closedAt) : "OPEN"}</td></tr>
-        <tr><th>Duration</th><td>${formatDuration(chat.createdAt, chat.closedAt)}</td></tr>
-        <tr><th>Active Transactions</th><td>${s.activeTx.length}</td></tr>
-        <tr><th>Total Edits</th><td>${s.edits.length} (${s.editedTxCount} tx edited)</td></tr>
-        <tr><th>Deleted Transactions</th><td>${s.deletedTx.length}</td></tr>
-        <tr><th>Total Sales</th><td><strong>${formatCurrency(s.totalSales)}</strong></td></tr>
-        <tr><th>Highest / Lowest</th><td>${formatCurrency(s.highest)} / ${formatCurrency(s.lowest)}</td></tr>
-        <tr><th>Average Transaction</th><td>${formatCurrency(s.avg)}</td></tr>
-      </table>
-      ${editLog ? `<h4 style="margin-top:10px;">Audit Trail</h4><ul style="font-size:0.8rem;padding-left:18px;margin-top:4px;">${editLog}</ul>` : ""}`,
-      [{ label: "Close", cls: "btn-primary", onClick: (_, close) => close() }]
-    );
+    openModal("File Properties", `<table class="prop-table">
+      <tr><th>Chat ID</th><td>${escapeHTML(chat.id)}</td></tr>
+      <tr><th>Date</th><td>${formatDateLong(chat.recordingDate)}</td></tr>
+      <tr><th>Transactions</th><td>${s.activeTx.length}</td></tr>
+      <tr><th>Total Sales</th><td><strong>${formatCurrency(s.totalSales)}</strong></td></tr>
+    </table>`, [{ label: "Close", cls: "btn-primary", onClick: (_, close) => close() }]);
   };
 
   const renderSettings = () => {
     document.getElementById("set-biz-name").value = state.data.businessProfile?.businessName || "";
     document.getElementById("set-biz-email").value = state.data.businessProfile?.email || "";
     document.getElementById("layout-mode-select").value = state.data.settings.layoutMode || "auto";
+    document.getElementById("pin-lock-policy-select").value = state.data.settings.pinLockPolicy || "moderate";
     document.getElementById("pin-status-text").textContent = state.data.settings.pinHash
       ? "Security PIN is enabled and active."
       : "No PIN configured yet.";
@@ -1789,7 +1641,7 @@
   };
 
   // =========================================================================
-  // 9. CHAT WORKSPACE & TRANSACTION ENGINE
+  // 10. CHAT WORKSPACE & TRANSACTION ENGINE
   // =========================================================================
   const openChatWorkspace = (chatId) => {
     state.activeChatId = chatId;
@@ -1826,12 +1678,9 @@
     document.getElementById("ws-chat-date").textContent = formatDateLong(chat.recordingDate);
     document.getElementById("ws-chat-time").textContent = `${formatTime12(chat.startTime)}${chat.closedAt ? " – " + formatTime12(chat.closedAt) : " (OPEN)"}`;
 
-    // Messages
     const msgBox = document.getElementById("ws-messages");
     msgBox.innerHTML = "";
-    const txs = state.data.transactions
-      .filter(t => t.chatId === chat.id)
-      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const txs = state.data.transactions.filter(t => t.chatId === chat.id).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     if (!txs.length) {
       msgBox.innerHTML = `<p class="helper-text" style="text-align:center;padding:24px;">No transactions recorded yet.</p>`;
     } else {
@@ -1839,15 +1688,8 @@
         const div = document.createElement("div");
         div.className = `tx-bubble ${t.deletedAt ? "deleted" : ""}`;
         div.innerHTML = `
-          <div class="tx-bubble-main">
-            <span>${escapeHTML(t.itemName)}</span>
-            <span>${formatCurrency(t.amount)}</span>
-          </div>
-          <div class="tx-bubble-time">
-            <span>${formatTime12(t.createdAt)}</span>
-            ${t.editCount ? `<span>• Edited (${t.editCount})</span>` : ""}
-            ${t.deletedAt ? `<span>• Deleted</span>` : ""}
-          </div>
+          <div class="tx-bubble-main"><span>${escapeHTML(t.itemName)}</span><span>${formatCurrency(t.amount)}</span></div>
+          <div class="tx-bubble-time"><span>${formatTime12(t.createdAt)}</span>${t.editCount ? `<span>• Edited (${t.editCount})</span>` : ""}${t.deletedAt ? `<span>• Deleted</span>` : ""}</div>
         `;
         div.onclick = () => showEditTxModal(t);
         msgBox.appendChild(div);
@@ -1855,20 +1697,26 @@
       msgBox.scrollTop = msgBox.scrollHeight;
     }
 
-    // Shortcuts
+    // Dynamic Top 5 Shortcuts (changes over time by usage)
     const scBox = document.getElementById("ws-shortcuts");
     scBox.innerHTML = "";
-    state.data.shortcuts.forEach(name => {
-      const chip = document.createElement("button");
-      chip.className = "chip";
-      chip.textContent = name;
-      chip.onclick = () => {
-        state.selectedItem = name;
-        state.isCustomItem = false;
-        updateEntryDisplay();
-      };
-      scBox.appendChild(chip);
-    });
+    const topShortcuts = getShortcutsList();
+    if (!topShortcuts.length) {
+      scBox.innerHTML = `<span class="helper-text">Tap Edit to add shortcuts or record items to rank them.</span>`;
+    } else {
+      topShortcuts.forEach(name => {
+        const chip = document.createElement("button");
+        chip.className = "chip";
+        chip.textContent = name;
+        chip.onclick = () => {
+          state.selectedItem = name;
+          state.isCustomItem = false;
+          updateEntryDisplay();
+          renderRegisteredItems();
+        };
+        scBox.appendChild(chip);
+      });
+    }
 
     renderRegisteredItems();
     updateEntryDisplay();
@@ -1878,20 +1726,31 @@
     const q = (document.getElementById("item-search-input").value || "").toLowerCase().trim();
     const grid = document.getElementById("registered-items-grid");
     grid.innerHTML = "";
-    state.data.registeredItems
-      .filter(i => !q || i.name.toLowerCase().includes(q))
-      .forEach(i => {
-        const btn = document.createElement("button");
-        btn.className = `item-btn ${state.selectedItem === i.name ? "selected" : ""}`;
-        btn.textContent = i.name;
-        btn.onclick = () => {
-          state.selectedItem = i.name;
-          state.isCustomItem = false;
-          updateEntryDisplay();
-          renderRegisteredItems();
-        };
-        grid.appendChild(btn);
-      });
+
+    let items;
+    if (q) {
+      items = getRankedItemNames().filter(name => name.toLowerCase().includes(q));
+    } else {
+      items = getTop5MostUsedItems();
+    }
+
+    if (!items.length) {
+      grid.innerHTML = `<span class="helper-text">${q ? "No matching items." : "No items yet. Tap + ADD ITEM or Custom Item."}</span>`;
+      return;
+    }
+
+    items.forEach(name => {
+      const btn = document.createElement("button");
+      btn.className = `item-btn ${state.selectedItem === name ? "selected" : ""}`;
+      btn.textContent = name;
+      btn.onclick = () => {
+        state.selectedItem = name;
+        state.isCustomItem = false;
+        updateEntryDisplay();
+        renderRegisteredItems();
+      };
+      grid.appendChild(btn);
+    });
   };
 
   const updateEntryDisplay = () => {
@@ -1911,7 +1770,7 @@
 
   const commitTransaction = async () => {
     const now = Date.now();
-    if (now - state.lastSaveTime < 350) return; // debounce rapid Enter/clicks
+    if (now - state.lastSaveTime < 350) return;
     const item = state.selectedItem.trim();
     const amt = parseFloat(state.amountBuffer);
     if (!item) { showToast("Select or enter an item name first."); return; }
@@ -1919,7 +1778,7 @@
 
     state.lastSaveTime = now;
     const ts = new Date().toISOString();
-    const tx = {
+    state.data.transactions.push({
       id: uid("tx"),
       chatId: state.activeChatId,
       itemName: item,
@@ -1928,8 +1787,8 @@
       updatedAt: ts,
       editCount: 0,
       deletedAt: null
-    };
-    state.data.transactions.push(tx);
+    });
+    recordItemUsage(item, ts);
     state.hasUnsavedChanges = true;
     await persist();
 
@@ -1941,82 +1800,47 @@
   };
 
   const showEditTxModal = (tx) => {
-    const history = state.data.auditEvents.filter(a => a.transactionId === tx.id);
-    const histHTML = history.length
-      ? `<ul style="font-size:0.78rem;padding-left:16px;margin-top:6px;">${history.map(h => `<li>${formatTime12(h.timestamp)} [${h.eventType}]: ${escapeHTML(h.previousValue?.itemName)} ${formatCurrency(h.previousValue?.amount)} → ${escapeHTML(h.newValue?.itemName || "DELETED")} ${h.newValue?.amount != null ? formatCurrency(h.newValue.amount) : ""}</li>`).join("")}</ul>`
-      : `<p class="helper-text">No edits yet.</p>`;
-
-    openModal(
-      tx.deletedAt ? "Deleted Transaction" : "Edit Transaction",
-      `<div class="form-group"><label>Item Name</label><input id="ed-tx-item" class="input-field" value="${escapeHTML(tx.itemName)}" ${tx.deletedAt ? "disabled" : ""}></div>
-       <div class="form-group"><label>Amount (₦)</label><input id="ed-tx-amt" class="input-field" type="number" step="0.01" value="${tx.amount}" ${tx.deletedAt ? "disabled" : ""}></div>
-       <p class="helper-text" style="margin-top:6px;">Created: ${formatTime12(tx.createdAt)} | Edits: ${tx.editCount || 0}</p>
-       <div style="margin-top:8px;"><strong>Audit History</strong>${histHTML}</div>`,
-      tx.deletedAt
-        ? [{ label: "Close", cls: "btn-primary", onClick: (_, close) => close() }]
-        : [
-            {
-              label: "Delete",
-              cls: "btn-danger",
-              onClick: async (_, close) => {
-                const ts = new Date().toISOString();
-                state.data.auditEvents.push({
-                  id: uid("aud"), chatId: tx.chatId, transactionId: tx.id,
-                  eventType: "DELETE", previousValue: { itemName: tx.itemName, amount: tx.amount },
-                  newValue: null, timestamp: ts
-                });
-                tx.deletedAt = ts;
-                state.hasUnsavedChanges = true;
-                await persist();
-                renderWorkspace();
-                close();
-                showToast("Transaction deleted (audit preserved).");
-              }
-            },
-            { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
-            {
-              label: "Save Edit",
-              cls: "btn-success",
-              onClick: async (box, close) => {
-                const newName = box.querySelector("#ed-tx-item").value.trim();
-                const newAmt = parseFloat(box.querySelector("#ed-tx-amt").value);
-                if (!newName || !newAmt || newAmt <= 0) { showToast("Invalid edit values."); return; }
-                const ts = new Date().toISOString();
-                state.data.auditEvents.push({
-                  id: uid("aud"), chatId: tx.chatId, transactionId: tx.id,
-                  eventType: "EDIT",
-                  previousValue: { itemName: tx.itemName, amount: tx.amount },
-                  newValue: { itemName: newName, amount: newAmt },
-                  timestamp: ts
-                });
-                tx.itemName = newName;
-                tx.amount = newAmt;
-                tx.updatedAt = ts;
-                tx.editCount = (tx.editCount || 0) + 1;
-                state.hasUnsavedChanges = true;
-                await persist();
-                renderWorkspace();
-                close();
-                showToast("Transaction updated.");
-              }
+    openModal("Edit Transaction", `
+      <div class="form-group"><label>Item Name</label><input id="ed-tx-item" class="input-field" value="${escapeHTML(tx.itemName)}" ${tx.deletedAt ? "disabled" : ""}></div>
+      <div class="form-group"><label>Amount (₦)</label><input id="ed-tx-amt" class="input-field" type="number" step="0.01" value="${tx.amount}" ${tx.deletedAt ? "disabled" : ""}></div>
+    `, tx.deletedAt
+      ? [{ label: "Close", cls: "btn-primary", onClick: (_, close) => close() }]
+      : [
+          {
+            label: "Delete", cls: "btn-danger",
+            onClick: async (_, close) => {
+              const ts = new Date().toISOString();
+              state.data.auditEvents.push({ id: uid("aud"), chatId: tx.chatId, transactionId: tx.id, eventType: "DELETE", previousValue: { itemName: tx.itemName, amount: tx.amount }, newValue: null, timestamp: ts });
+              tx.deletedAt = ts; state.hasUnsavedChanges = true; await persist(); renderWorkspace(); close();
             }
-          ]
-    );
+          },
+          { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+          {
+            label: "Save Edit", cls: "btn-success",
+            onClick: async (box, close) => {
+              const newName = box.querySelector("#ed-tx-item").value.trim();
+              const newAmt = parseFloat(box.querySelector("#ed-tx-amt").value);
+              if (!newName || !newAmt || newAmt <= 0) { showToast("Invalid edit values."); return; }
+              const ts = new Date().toISOString();
+              state.data.auditEvents.push({ id: uid("aud"), chatId: tx.chatId, transactionId: tx.id, eventType: "EDIT", previousValue: { itemName: tx.itemName, amount: tx.amount }, newValue: { itemName: newName, amount: newAmt }, timestamp: ts });
+              tx.itemName = newName; tx.amount = newAmt; tx.updatedAt = ts; tx.editCount = (tx.editCount || 0) + 1;
+              recordItemUsage(newName, ts);
+              state.hasUnsavedChanges = true; await persist(); renderWorkspace(); close();
+            }
+          }
+        ]);
   };
 
-  // Build Alpha Keyboard
   document.querySelectorAll(".alpha-row[data-row]").forEach(row => {
     [...row.dataset.row].forEach(ch => {
       const b = document.createElement("button");
-      b.className = "alpha-key";
-      b.textContent = ch;
-      b.dataset.akey = ch;
+      b.className = "alpha-key"; b.textContent = ch; b.dataset.akey = ch;
       row.appendChild(b);
     });
   });
 
-// =========================================================================
-  // 10. NAVIGATION & EVENT BINDINGS
+  // =========================================================================
+  // 11. NAVIGATION & EVENT BINDINGS
   // =========================================================================
   const switchTab = (tab) => {
     state.activeTab = tab;
@@ -2026,153 +1850,95 @@
     renderHeader();
   };
 
-  document.querySelectorAll(".nav-btn").forEach(btn => {
-    btn.onclick = () => switchTab(btn.dataset.tab);
-  });
+  document.querySelectorAll(".nav-btn").forEach(btn => { btn.onclick = () => switchTab(btn.dataset.tab); });
 
-  // Create New Chat Modal
   document.getElementById("open-create-chat-btn").onclick = () => {
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const timeStr = now.toTimeString().slice(0, 5);
-    openModal(
-      "Create New File",
-      `<div class="form-group"><label>Enter Date</label><input id="new-chat-date" class="input-field" type="date" value="${todayStr}"></div>
-       <div class="form-group"><label>Start Time</label><input id="new-chat-time" class="input-field" type="time" value="${timeStr}"></div>
-       <div class="form-group"><label>Author Name (optional)</label><input id="new-chat-author" class="input-field" type="text" placeholder="e.g. Manager"></div>`,
-      [
-        { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
-        {
-          label: "Create And Close",
-          cls: "btn-primary",
-          onClick: async (box, close) => {
-            const recordingDate = box.querySelector("#new-chat-date").value;
-            const startTime = box.querySelector("#new-chat-time").value;
-            const author = box.querySelector("#new-chat-author").value.trim();
-            if (!recordingDate || !startTime) { showToast("Date and start time are required."); return; }
-            state.data.chats.push({
-              id: uid("chat"),
-              recordingDate,
-              author,
-              createdAt: new Date().toISOString(),
-              startTime,
-              closedAt: null,
-              status: "OPEN"
-            });
-            await persist();
-            renderAll();
-            close();
-            showToast("New file created.");
-          }
+    openModal("Create New File", `
+      <div class="form-group"><label>Enter Date</label><input id="new-chat-date" class="input-field" type="date" value="${now.toISOString().slice(0, 10)}"></div>
+      <div class="form-group"><label>Start Time</label><input id="new-chat-time" class="input-field" type="time" value="${now.toTimeString().slice(0, 5)}"></div>
+      <div class="form-group"><label>Author Name (optional)</label><input id="new-chat-author" class="input-field" type="text"></div>
+    `, [
+      { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+      {
+        label: "Create File", cls: "btn-primary",
+        onClick: async (box, close) => {
+          const recordingDate = box.querySelector("#new-chat-date").value;
+          const startTime = box.querySelector("#new-chat-time").value;
+          const author = box.querySelector("#new-chat-author").value.trim();
+          if (!recordingDate || !startTime) { showToast("Date and start time are required."); return; }
+          state.data.chats.push({ id: uid("chat"), recordingDate, author, createdAt: new Date().toISOString(), startTime, closedAt: null, status: "OPEN" });
+          await persist(); renderAll(); close(); showToast("New file created.");
         }
-      ]
-    );
+      }
+    ]);
   };
 
-  // Chat workspace Save & Close
-  document.getElementById("chat-save-btn").onclick = async () => {
-    state.hasUnsavedChanges = false;
-    await persist();
-    showToast("All changes saved.");
-  };
+  document.getElementById("chat-save-btn").onclick = async () => { state.hasUnsavedChanges = false; await persist(); showToast("All changes saved."); };
   document.getElementById("chat-close-btn").onclick = () => {
     if (state.hasUnsavedChanges) {
-      openModal(
-        "Unsaved Changes",
-        `<p>Are you sure you want to exit without saving?</p>`,
-        [
-          { label: "NO, CONTINUE EDITING", cls: "btn-primary", onClick: (_, close) => close() },
-          { label: "YES, EXIT WITHOUT SAVING", cls: "btn-danger", onClick: (_, close) => { close(); leaveChatWorkspace(true); } }
-        ]
-      );
-    } else {
-      leaveChatWorkspace(true);
-    }
+      openModal("Unsaved Changes", `<p>Exit without saving?</p>`, [
+        { label: "NO", cls: "btn-primary", onClick: (_, close) => close() },
+        { label: "YES", cls: "btn-danger", onClick: (_, close) => { close(); leaveChatWorkspace(true); } }
+      ]);
+    } else leaveChatWorkspace(true);
   };
 
-  // Item search, add, custom
   document.getElementById("item-search-input").oninput = renderRegisteredItems;
-  document.getElementById("custom-item-btn").onclick = () => {
-    state.isCustomItem = true;
-    setKeyboardMode("alpha");
-  };
+  document.getElementById("custom-item-btn").onclick = () => { state.isCustomItem = true; setKeyboardMode("alpha"); };
   document.getElementById("save-custom-item-btn").onclick = async () => {
     const name = state.selectedItem.trim();
     if (!name) return;
     if (!state.data.registeredItems.some(i => i.name.toLowerCase() === name.toLowerCase())) {
       state.data.registeredItems.push({ id: uid("item"), name, createdAt: new Date().toISOString() });
-      await persist();
-      renderRegisteredItems();
-      updateEntryDisplay();
-      showToast(`Saved "${name}" to registered items.`);
+      recordItemUsage(name, new Date().toISOString());
+      await persist(); renderRegisteredItems(); updateEntryDisplay(); showToast(`Saved "${name}".`);
     }
   };
   document.getElementById("open-add-item-btn").onclick = () => {
-    openModal(
-      "Add Registered Item",
-      `<div class="form-group"><label>Item Name</label><input id="add-item-name" class="input-field" type="text" placeholder="e.g. Milk"></div>`,
-      [
-        { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
-        {
-          label: "Save Item",
-          cls: "btn-primary",
-          onClick: async (box, close) => {
-            const name = box.querySelector("#add-item-name").value.trim();
-            if (!name) { showToast("Enter an item name."); return; }
-            if (state.data.registeredItems.some(i => i.name.toLowerCase() === name.toLowerCase())) {
-              showToast("Item already exists."); return;
-            }
+    openModal("Add Registered Item", `<div class="form-group"><label>Item Name</label><input id="add-item-name" class="input-field" type="text"></div>`, [
+      { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+      {
+        label: "Save Item", cls: "btn-primary",
+        onClick: async (box, close) => {
+          const name = box.querySelector("#add-item-name").value.trim();
+          if (!name) return;
+          if (!state.data.registeredItems.some(i => i.name.toLowerCase() === name.toLowerCase())) {
             state.data.registeredItems.push({ id: uid("item"), name, createdAt: new Date().toISOString() });
-            await persist();
-            renderRegisteredItems();
-            close();
-            showToast(`Added "${name}".`);
+            recordItemUsage(name, new Date().toISOString());
+            await persist(); renderWorkspace(); close(); showToast(`Added "${name}".`);
           }
         }
-      ]
-    );
+      }
+    ]);
   };
 
-  // Manage Shortcuts
   document.getElementById("manage-shortcuts-btn").onclick = () => {
-    openModal(
-      "Manage Shortcuts",
-      `<div class="form-group"><label>Shortcuts (comma-separated)</label>
-       <textarea id="sc-edit-area" class="input-field" rows="3">${escapeHTML(state.data.shortcuts.join(", "))}</textarea>
-       <p class="helper-text">Deleting a shortcut does not delete registered items or transactions.</p></div>`,
-      [
-        { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
-        {
-          label: "Save Shortcuts",
-          cls: "btn-primary",
-          onClick: async (box, close) => {
-            state.data.shortcuts = box.querySelector("#sc-edit-area").value
-              .split(",").map(s => s.trim()).filter(Boolean);
-            await persist();
-            renderWorkspace();
-            close();
-            showToast("Shortcuts updated.");
-          }
+    openModal("Manage Shortcuts (Unlimited)", `
+      <div class="form-group"><label>Shortcuts (comma-separated, unlimited)</label>
+      <textarea id="sc-edit-area" class="input-field" rows="3">${escapeHTML((state.data.shortcuts || []).slice(0, 5).join(", "))}</textarea>
+      <p class="helper-text">Top 5 most used items lead; all your saved shortcuts stay available.</p></div>
+    `, [
+      { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+      {
+        label: "Save Shortcuts", cls: "btn-primary",
+        onClick: async (box, close) => {
+          state.data.shortcuts = box.querySelector("#sc-edit-area").value.split(",").map(s => s.trim()).filter(Boolean);
+          await persist(); renderWorkspace(); close(); showToast("Shortcuts updated.");
         }
-      ]
-    );
+      }
+    ]);
   };
 
-  // Keyboards
-  document.getElementById("toggle-keyboard-btn").onclick = () => {
-    setKeyboardMode(state.keyboardMode === "num" ? "alpha" : "num");
-  };
+  document.getElementById("toggle-keyboard-btn").onclick = () => setKeyboardMode(state.keyboardMode === "num" ? "alpha" : "num");
   document.getElementById("numeric-keypad").onclick = (e) => {
     const k = e.target.dataset?.key;
     if (!k) return;
     if (k === "BACK") state.amountBuffer = state.amountBuffer.slice(0, -1);
     else if (k === "CLEAR") state.amountBuffer = "";
     else if (k === "SAVE") { commitTransaction(); return; }
-    else if (k === ".") {
-      if (!state.amountBuffer.includes(".")) state.amountBuffer = (state.amountBuffer || "0") + ".";
-    } else {
-      state.amountBuffer += k;
-    }
+    else if (k === ".") { if (!state.amountBuffer.includes(".")) state.amountBuffer = (state.amountBuffer || "0") + "."; }
+    else state.amountBuffer += k;
     updateEntryDisplay();
   };
   document.getElementById("alpha-keypad").onclick = (e) => {
@@ -2186,38 +1952,19 @@
     updateEntryDisplay();
   };
 
-  // Physical Keyboard
-  document.addEventListener("keydown", (e) => {
-    if (!state.activeChatId || !document.getElementById("modal-root").classList.contains("hidden")) return;
-    if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA") return;
-    if (e.key === "Enter") { e.preventDefault(); commitTransaction(); }
-    else if (e.key === "Escape") { state.amountBuffer = ""; updateEntryDisplay(); }
-    else if (e.key === "Backspace") {
-      e.preventDefault();
-      if (state.keyboardMode === "num") state.amountBuffer = state.amountBuffer.slice(0, -1);
-      else state.selectedItem = state.selectedItem.slice(0, -1);
-      updateEntryDisplay();
-    } else if (state.keyboardMode === "num" && /^[0-9.]$/.test(e.key)) {
-      if (e.key === "." && state.amountBuffer.includes(".")) return;
-      state.amountBuffer += e.key;
-      updateEntryDisplay();
-    } else if (state.keyboardMode === "alpha" && /^[a-zA-Z ]$/.test(e.key)) {
-      state.selectedItem += e.key;
-      updateEntryDisplay();
-    }
-  });
-
-  // Settings Bindings
   document.getElementById("save-biz-profile-btn").onclick = async () => {
     const name = document.getElementById("set-biz-name").value.trim();
     const email = document.getElementById("set-biz-email").value.trim();
-    if (!name || !email) { showToast("Business name and email are required."); return; }
+    if (!name || !email) return;
     state.data.businessProfile.businessName = name;
     state.data.businessProfile.email = email;
     state.data.businessProfile.updatedAt = new Date().toISOString();
+    await persist(); renderHeader(); showToast("Business profile updated.");
+  };
+  document.getElementById("pin-lock-policy-select").onchange = async (e) => {
+    state.data.settings.pinLockPolicy = e.target.value;
     await persist();
-    renderHeader();
-    showToast("Business profile updated.");
+    showToast(`PIN lock set to ${e.target.value}.`);
   };
   document.getElementById("change-pin-btn").onclick = async () => {
     const oldP = document.getElementById("set-pin-old").value;
@@ -2235,80 +1982,56 @@
     document.getElementById("set-pin-confirm").value = "";
     showToast("Security PIN changed.");
   };
-  document.getElementById("layout-mode-select").onchange = async (e) => {
-    state.data.settings.layoutMode = e.target.value;
-    await persist();
-    applyLayoutMode();
-  };
+  document.getElementById("layout-mode-select").onchange = async (e) => { state.data.settings.layoutMode = e.target.value; await persist(); applyLayoutMode(); };
 
-  // KSN Export/Import bindings
   document.getElementById("export-all-ksn-btn").onclick = () => KSN.exportFile("complete-business", null, false);
   document.getElementById("share-all-ksn-btn").onclick = () => KSN.exportFile("complete-business", null, true);
   document.getElementById("import-ksn-btn").onclick = () => document.getElementById("ksn-file-input").click();
   document.getElementById("import-ksn-quick-btn").onclick = () => document.getElementById("ksn-file-input").click();
-  document.getElementById("ksn-file-input").onchange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) KSN.handleImport(file);
-    e.target.value = "";
+  document.getElementById("ksn-file-input").onchange = (e) => { const file = e.target.files?.[0]; if (file) KSN.handleImport(file); e.target.value = ""; };
+
+  // =========================================================================
+  // 12. AUTH (ONCE PER WEEK), ONE-TIME DATA LOSS POPUP & PIN LOCK POLICY
+  // =========================================================================
+  const isEmailAuthFresh = () => {
+    const bp = state.data.businessProfile;
+    const last = Number(state.data.settings?.lastEmailAuthAt || 0);
+    return !!(bp && last && (Date.now() - last) < WEEK_MS);
   };
 
-    // =========================================================================
-  // 11. AUTH (REGISTER / LOGIN / FORGOT PASSWORD) & PIN LOCK
-  // =========================================================================
+  const maybeShowDataLossPopupOnce = () => {
+    if (state.data.settings?.dataLossNoticeShown) return;
+    const root = document.getElementById("modal-root");
+    root.style.zIndex = "260";
+    openModal(
+      "Important Local Storage Notice",
+      `<p style="font-size:0.9rem;line-height:1.5;">
+        Your business records are stored locally on this device. Clearing browser site data or application storage will permanently erase your records unless you export a <strong>.ksn</strong> backup.
+      </p>`,
+      [{
+        label: "Got It", cls: "btn-primary",
+        onClick: async (_, close) => {
+          state.data.settings.dataLossNoticeShown = true;
+          await persist();
+          close();
+        }
+      }]
+    );
+  };
+
   const bindForgotPasswordButton = () => {
     const btn = document.getElementById("forgot-pass-btn");
     if (!btn) return;
-    btn.style.display = "block";
     btn.onclick = (e) => {
       e.preventDefault();
-      e.stopPropagation();
-
-      const modalRoot = document.getElementById("modal-root");
-      if (modalRoot) modalRoot.style.zIndex = "250";
-
-      openModal(
-        "Forgot Password",
-        `<p style="font-size:0.9rem;line-height:1.5;">
-          Have you forgotten your password?<br><br>
-          You can start a new business registration, but doing so will permanently erase the business records currently stored on this device.<br><br>
-          If you need to recover access to your existing business and its records, contact Beone II Group at <strong>beoneiiigroup@gmail.com</strong> for password recovery assistance. Recovery may require a paid service.<br><br>
-          Starting afresh means your previous local business data will be erased.
-        </p>`,
-        [
-          {
-            label: "CONTACT SUPPORT",
-            cls: "btn-primary",
-            onClick: () => {
-              window.location.href = "mailto:beoneiiigroup@gmail.com?subject=KASUU%20APP%20PASSWORD%20RECOVERY";
-            }
-          },
-          {
-            label: "START AS A NEW BUSINESS",
-            cls: "btn-danger",
-            onClick: (_, close) => {
-              close();
-              openModal(
-                "Final Confirmation",
-                `<p>Are you absolutely sure? Your existing business profile, chats, transactions and local records will be permanently erased.</p>`,
-                [
-                  { label: "Cancel", cls: "btn-outline", onClick: (_, c) => c() },
-                  {
-                    label: "Yes, Erase & Start Fresh",
-                    cls: "btn-danger",
-                    onClick: async (_, c) => {
-                      state.data = defaultData();
-                      await persist();
-                      c();
-                      showAuthScreen();
-                      showToast("Local business data erased.");
-                    }
-                  }
-                ]
-              );
-            }
-          }
-        ]
-      );
+      document.getElementById("modal-root").style.zIndex = "250";
+      openModal("Forgot Password", `<p>Contact <strong>beoneiiigroup@gmail.com</strong> for recovery, or start fresh (erases local data).</p>`, [
+        { label: "CONTACT SUPPORT", cls: "btn-primary", onClick: () => { window.location.href = "mailto:beoneiiigroup@gmail.com"; } },
+        {
+          label: "START AS A NEW BUSINESS", cls: "btn-danger",
+          onClick: async (_, close) => { state.data = defaultData(); await persist(); close(); showAuthScreen(); }
+        }
+      ]);
     };
   };
 
@@ -2326,7 +2049,7 @@
     loginForm.classList.toggle("hidden", !hasBiz);
     loginForm.style.display = hasBiz ? "flex" : "none";
     regForm.style.display = hasBiz ? "none" : "flex";
-    document.getElementById("auth-subtitle").textContent = hasBiz ? "Login to your business" : "Register your business";
+    document.getElementById("auth-subtitle").textContent = hasBiz ? "Weekly email check — Login to your business" : "Register your business";
     bindForgotPasswordButton();
   };
 
@@ -2341,9 +2064,38 @@
     document.getElementById("pin-create-fields").classList.toggle("hidden", hasPin);
     document.getElementById("pin-verify-fields").classList.toggle("hidden", !hasPin);
     document.getElementById("pin-screen-desc").textContent = hasPin
-      ? "Enter your Security PIN to unlock."
+      ? `Enter your Security PIN (${state.data.settings.pinLockPolicy || "moderate"} lock).`
       : "Create a 4–8 digit Security PIN for local privacy.";
     document.getElementById("pin-verify-input").value = "";
+    maybeShowDataLossPopupOnce();
+  };
+
+  document.getElementById("pin-lock-policy-btn").onclick = () => {
+    const current = state.data.settings.pinLockPolicy || "moderate";
+    document.getElementById("modal-root").style.zIndex = "260";
+    openModal("PIN Lock Per Session", `
+      <div class="form-group">
+        <label>Choose how often PIN is requested</label>
+        <select id="modal-pin-policy" class="input-field">
+          <option value="loose" ${current === "loose" ? "selected" : ""}>Loose — Stay unlocked across tab switches</option>
+          <option value="moderate" ${current === "moderate" ? "selected" : ""}>Moderate — Lock after 5 minutes away</option>
+          <option value="tight" ${current === "tight" ? "selected" : ""}>Tight — Lock immediately on tab switch</option>
+        </select>
+      </div>
+    `, [
+      { label: "Cancel", cls: "btn-outline", onClick: (_, close) => close() },
+      {
+        label: "Save", cls: "btn-primary",
+        onClick: async (box, close) => {
+          state.data.settings.pinLockPolicy = box.querySelector("#modal-pin-policy").value;
+          await persist();
+          renderSettings();
+          showPinScreen();
+          close();
+          showToast(`PIN policy: ${state.data.settings.pinLockPolicy}`);
+        }
+      }
+    ]);
   };
 
   const enterApp = () => {
@@ -2361,16 +2113,12 @@
     const conf = document.getElementById("reg-pass-confirm").value;
     if (pass !== conf) { showToast("Passwords do not match."); return; }
     const salt = makeSalt();
-    const passHash = await sha256Hex(pass + salt);
     state.data.businessProfile = {
-      id: uid("biz"),
-      businessName,
-      email,
-      passHash,
-      passSalt: salt,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      id: uid("biz"), businessName, email,
+      passHash: await sha256Hex(pass + salt), passSalt: salt,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
     };
+    state.data.settings.lastEmailAuthAt = Date.now();
     await persist();
     state.isAuthenticated = true;
     showPinScreen();
@@ -2383,23 +2131,19 @@
     const bp = state.data.businessProfile;
     const hash = await sha256Hex(pass + (bp?.passSalt || ""));
     if (!bp || email.toLowerCase() !== bp.email.toLowerCase() || hash !== bp.passHash) {
-      showToast("Invalid email or password.");
-      return;
+      showToast("Invalid email or password."); return;
     }
+    state.data.settings.lastEmailAuthAt = Date.now();
+    await persist();
     state.isAuthenticated = true;
     showPinScreen();
   };
-
-  bindForgotPasswordButton();
 
   document.getElementById("pin-submit-btn").onclick = async () => {
     if (!state.data.settings.pinHash) {
       const p1 = document.getElementById("pin-new-input").value;
       const p2 = document.getElementById("pin-confirm-input").value;
-      if (!/^\d{4,8}$/.test(p1) || p1 !== p2) {
-        showToast("PIN must be 4–8 matching digits.");
-        return;
-      }
+      if (!/^\d{4,8}$/.test(p1) || p1 !== p2) { showToast("PIN must be 4–8 matching digits."); return; }
       const salt = makeSalt();
       state.data.settings.pinSalt = salt;
       state.data.settings.pinHash = await sha256Hex(p1 + salt);
@@ -2409,32 +2153,53 @@
     } else {
       const entered = document.getElementById("pin-verify-input").value;
       const hash = await sha256Hex(entered + (state.data.settings.pinSalt || ""));
-      if (hash !== state.data.settings.pinHash) {
-        showToast("Incorrect PIN.");
-        return;
-      }
+      if (hash !== state.data.settings.pinHash) { showToast("Incorrect PIN."); return; }
       state.isPinUnlocked = true;
       enterApp();
     }
   };
 
-  // Auto-lock when hidden/backgrounded (Part 10)
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && state.isPinUnlocked && state.data.settings.pinHash) {
+    if (!state.data.settings.pinHash) return;
+    const policy = state.data.settings.pinLockPolicy || "moderate";
+    if (document.hidden) {
+      state.hiddenAt = Date.now();
+      if (policy === "tight" && state.isPinUnlocked) {
+        state.isPinUnlocked = false;
+        showPinScreen();
+      }
+    } else if (policy === "moderate" && state.isPinUnlocked && state.hiddenAt && (Date.now() - state.hiddenAt) >= MODERATE_LOCK_MS) {
       state.isPinUnlocked = false;
       showPinScreen();
     }
   });
 
-// =========================================================================
-  // 12. BOOTSTRAP
+  // =========================================================================
+  // 13. BOOTSTRAP
   // =========================================================================
   (async () => {
     await Storage.init();
     const saved = await Storage.load();
-    if (saved) state.data = Object.assign(defaultData(), saved);
+    if (saved) {
+      const def = defaultData();
+      state.data = {
+        ...def,
+        ...saved,
+        settings: { ...def.settings, ...(saved.settings || {}) }
+      };
+    }
     applyLayoutMode();
-    showAuthScreen();
+    if (isEmailAuthFresh()) {
+      state.isAuthenticated = true;
+      if (state.data.settings.pinLockPolicy === "loose" && state.data.settings.pinHash) {
+        state.isPinUnlocked = true;
+        enterApp();
+      } else {
+        showPinScreen();
+      }
+    } else {
+      showAuthScreen();
+    }
   })();
 })();
 </script>
